@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -87,5 +88,45 @@ func TestAccountAutoFableResetRoundTrip(t *testing.T) {
 	}
 	if rec := h.patch(t, "claude-aaaa", `{"auto_fable_reset":"off"}`); rec.Code != http.StatusOK || saved() != "" {
 		t.Fatalf("off: %d, saved %q", rec.Code, saved())
+	}
+}
+
+// An account is made inactive and active again through the API; inactive it
+// shows no usage, and using it is refused.
+func TestAccountInactiveRoundTrip(t *testing.T) {
+	h := newAutoResetHarness(t)
+	// Made active again, the account is checked at once: let that check run.
+	fake := h.api.Providers["fake"].(*resetCreditTestProvider).recheckProvider
+	fake.entered, fake.release = make(chan struct{}), make(chan struct{})
+	close(fake.release)
+	if err := h.store.Save(store.Account{ID: "fake-aaaa", Provider: "fake", Email: "a@example.com", Token: store.Token{AccessToken: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	read := func(body string) accountView {
+		t.Helper()
+		rec := h.patch(t, "fake-aaaa", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH %s: %d %s", body, rec.Code, rec.Body.String())
+		}
+		var answer struct {
+			Account accountView `json:"account"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+			t.Fatal(err)
+		}
+		return answer.Account
+	}
+	if got := read(`{"inactive":true}`); !got.Inactive || got.Usage != nil || got.Health.Condition != "inactive" {
+		t.Fatalf("inactive view: %+v", got)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/accounts/fake-aaaa/activate", nil)
+	req.RemoteAddr, req.Host = "127.0.0.1:1234", "127.0.0.1:8787"
+	rec := httptest.NewRecorder()
+	h.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("using an inactive account: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := read(`{"inactive":false}`); got.Inactive {
+		t.Fatalf("active again: %+v", got)
 	}
 }

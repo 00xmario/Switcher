@@ -102,6 +102,8 @@ struct Account: Codable, Equatable {
     var native_switch_available: Bool? = nil
     var native_active: Bool? = nil
     var health: AccountHealth? = nil
+    // An account the user made inactive: the menu bar leaves it out.
+    var inactive: Bool? = nil
     // The share of the weekly or monthly usage this account keeps, and
     // whether it reached it (Switcher then moves to another account).
     var usage_limit: Int? = nil
@@ -233,6 +235,13 @@ struct AppState: Codable, Equatable {
     func withUpdate(_ info: UpdateInfo) -> AppState {
         AppState(accounts: accounts, order: order, hidden: hidden, version: version,
             update: info, menu_usage_bars: menu_usage_bars, reset_notifications: reset_notifications, awake: awake,
+            remote: remote, handed_back: handed_back)
+    }
+
+    // withoutInactive leaves out the accounts the user made inactive.
+    func withoutInactive() -> AppState {
+        AppState(accounts: accounts.filter { $0.inactive != true }, order: order, hidden: hidden, version: version,
+            update: update, menu_usage_bars: menu_usage_bars, reset_notifications: reset_notifications, awake: awake,
             remote: remote, handed_back: handed_back)
     }
 
@@ -1797,7 +1806,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     // Compare only the data the menu actually decodes. Health timestamps and
     // other web-only API fields cannot force a menu rebuild.
-    func applyMenuState(_ state: AppState) {
+    func applyMenuState(_ received: AppState) {
+        let state = received.withoutInactive()
         let previous = cachedState
         cachedState = state
         if menuActionMessage == "Switcher server stopped" || menuActionMessage == "Could not start Switcher server" {

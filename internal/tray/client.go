@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -62,6 +63,8 @@ type State struct {
 
 // Account is one account card.
 type Account struct {
+	// Inactive accounts are left out of the menu bar (State drops them).
+	Inactive              bool   `json:"inactive"`
 	ID                    string `json:"id"`
 	Provider              string `json:"provider"`
 	Email                 string `json:"email"`
@@ -202,6 +205,8 @@ func (r *refusal) Error() string { return r.text }
 func (c *Client) State(ctx context.Context) (State, error) {
 	var st State
 	err := c.do(ctx, http.MethodGet, "/api/state", nil, &st)
+	// Inactive accounts are of no interest in the menu bar.
+	st.Accounts = slices.DeleteFunc(st.Accounts, func(a Account) bool { return a.Inactive })
 	return st, err
 }
 

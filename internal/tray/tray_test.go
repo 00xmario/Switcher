@@ -682,3 +682,18 @@ func TestEndingNotes(t *testing.T) {
 		}
 	}
 }
+
+// The menu bar leaves out the accounts the user made inactive.
+func TestTheMenuBarLeavesOutInactiveAccounts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"accounts":[{"id":"a","provider":"claude","email":"a@example.com"},{"id":"b","provider":"claude","email":"b@example.com","inactive":true}]}`))
+	}))
+	defer srv.Close()
+	st, err := (&Client{Base: srv.URL}).State(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Accounts) != 1 || st.Accounts[0].ID != "a" {
+		t.Fatalf("accounts %+v", st.Accounts)
+	}
+}

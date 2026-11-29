@@ -37,7 +37,9 @@ type Account struct {
 	// AutoFableReset is when Switcher spends a banked Fable reset by itself
 	// (Claude): "off", "fable", "weekly" or "both".
 	AutoFableReset string `json:"auto_fable_reset,omitempty"`
-	nextReset      string
+	// Inactive: kept, but hidden from the menu bar and never checked or used.
+	Inactive  bool `json:"inactive,omitempty"`
+	nextReset string
 	// loginKept: Claude Code is signed in with this account, but its requests
 	// use the selected one.
 	loginKept bool
@@ -103,12 +105,13 @@ type apiAccount struct {
 	Ending         bool   `json:"ending"`
 	PaidThrough    int64  `json:"paid_through"`
 	AutoFableReset string `json:"auto_fable_reset"`
+	Inactive       bool   `json:"inactive"`
 }
 
 func (a apiAccount) account() Account {
 	account := Account{ID: a.ID, Provider: a.Provider, Email: a.Email, Plan: a.Plan, Active: a.Active, ClaudeCode: a.NativeActive, loginKept: a.NativeActive && !a.NativeSwitch, Usage: []Window{},
 		UsageLimit: a.UsageLimit, AtLimit: a.AtLimit && a.UsageLimit > 0,
-		EndDate: a.EndDate, Ending: a.Ending && a.EndDate != "", PaidThrough: a.PaidThrough, AutoFableReset: a.AutoFableReset}
+		EndDate: a.EndDate, Ending: a.Ending && a.EndDate != "", PaidThrough: a.PaidThrough, AutoFableReset: a.AutoFableReset, Inactive: a.Inactive}
 	if a.Usage != nil && a.Usage.Windows != nil {
 		account.Usage = a.Usage.Windows
 	}
@@ -257,7 +260,9 @@ func accountTable(accounts []Account) string {
 		case a.ClaudeCode:
 			notes = append(notes, "Claude Code")
 		}
-		if h := healthText(a.Health); h != "" {
+		if a.Inactive {
+			notes = append(notes, "inactive")
+		} else if h := healthText(a.Health); h != "" {
 			notes = append(notes, h)
 		}
 		switch {
@@ -474,6 +479,61 @@ func runEnds(c *ctx, args []string) error {
 		human = fmt.Sprintf("%s ends with %s: Switcher uses it first until then.", account.Email, endDayText(day))
 	}
 	c.result(map[string]any{"account": account}, human)
+	return nil
+}
+
+const inactiveHelp = `Make an account inactive instead of removing it, such as one whose
+subscription ended. Switcher keeps it but leaves it out of the menu bar,
+forgets its usage, and never checks, selects or switches to it; the selection
+and Claude Code's login move off it. Make it active again to use it.
+
+  switcher inactive me@example.com on    make it inactive
+  switcher inactive me@example.com off   make it active again
+  switcher inactive me@example.com       show which it is`
+
+func runInactive(c *ctx, args []string) error {
+	pos, err := c.parse(c.flags("inactive"), args, 1, 2)
+	if err != nil {
+		return err
+	}
+	_, accounts, err := c.state()
+	if err != nil {
+		return err
+	}
+	account, err := resolve(pos[0], accounts)
+	if err != nil {
+		return err
+	}
+	text := func(a Account) string {
+		if a.Inactive {
+			return a.Email + " is inactive: hidden from the menu bar, not checked or used."
+		}
+		return a.Email + " is active."
+	}
+	if len(pos) == 1 {
+		c.result(map[string]any{"account": account}, text(account))
+		return nil
+	}
+	var on bool
+	switch strings.ToLower(strings.TrimSpace(pos[1])) {
+	case "on", "yes", "true":
+		on = true
+	case "off", "no", "false":
+	default:
+		return usagef("say on or off")
+	}
+	var answer struct {
+		Account *apiAccount `json:"account"`
+	}
+	if err := c.cl.call(http.MethodPatch, "/api/accounts/"+url.PathEscape(account.ID), map[string]bool{"inactive": on}, &answer); err != nil {
+		return err
+	}
+	if updated := answer.Account.added(); updated != nil {
+		account = *updated
+	} else {
+		account.Inactive = on
+	}
+	c.result(map[string]any{"account": account}, text(account))
 	return nil
 }
 

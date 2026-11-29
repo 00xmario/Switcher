@@ -115,7 +115,9 @@ type Manager struct {
 	// endDates is the day each account's subscription ends (endings.go);
 	// handPicked the account of each provider the user picked last, which
 	// Switcher does not move away from to use up an ending account.
-	endDates           map[string]string
+	endDates map[string]string
+	// inactive holds the accounts the user made inactive (inactive.go).
+	inactive           map[string]bool
 	handPicked         map[string]string
 	claudeReroute      map[string]string
 	limits             map[string]int // usage limits (limits.go), persisted
@@ -216,6 +218,7 @@ func New(st *store.Store, providers map[string]provider.Provider, registration [
 		limits:             validLimits(state.UsageLimits),
 		endDates:           validEndDates(state.EndDates),
 		handPicked:         validHandPicks(state.HandPicked, providers),
+		inactive:           validInactive(state.Inactive),
 		planChecked:        map[string]time.Time{},
 		resetEvents:        map[string]ResetEvent{},
 		quotaRevision:      map[string]uint64{},
@@ -695,7 +698,9 @@ func (m *Manager) RefreshUsageAll(ctx context.Context) {
 	for _, account := range accounts {
 		if _, ok := m.providers[account.Provider]; ok {
 			m.mu.Lock()
-			jobs = append(jobs, job{id: account.ID, gen: m.generation[account.ID]})
+			if !m.inactiveLocked(account.ID) {
+				jobs = append(jobs, job{id: account.ID, gen: m.generation[account.ID]})
+			}
 			m.mu.Unlock()
 		}
 	}
@@ -738,8 +743,10 @@ func (m *Manager) refreshAccount(ctx context.Context, id string, gen uint64, for
 	defer lock.Unlock()
 	m.mu.Lock()
 	valid := m.generation[id] == gen
+	// An inactive account is not checked, and its token is not refreshed.
+	inactive := m.inactiveLocked(id)
 	m.mu.Unlock()
-	if !valid {
+	if !valid || inactive {
 		return provider.Usage{}
 	}
 	a, err := m.store.Get(id)
@@ -1058,7 +1065,7 @@ func (m *Manager) pickLocked(providerID string) (store.Account, error) {
 		if a.Provider != providerID {
 			continue
 		}
-		if a.ID == m.active[providerID] && hasCredentials(a) {
+		if a.ID == m.active[providerID] && hasCredentials(a) && !m.inactiveLocked(a.ID) {
 			active = &accounts[i]
 			break
 		}
@@ -1114,6 +1121,7 @@ func (m *Manager) persistLocked() error {
 		UsageLimits:        maps.Clone(m.limits),
 		EndDates:           maps.Clone(m.endDates),
 		HandPicked:         maps.Clone(m.handPicked),
+		Inactive:           maps.Clone(m.inactive),
 	})
 }
 

@@ -582,6 +582,28 @@ html[data-theme="dark"] .menu-logo.monochrome img { filter: invert(1); }
   max-width: 72ch;
 }
 
+/* Accounts the user made inactive: a dim list under the active ones. */
+.inactive-list {
+  margin-top: 12px;
+}
+
+.inactive-head {
+  margin: 0 0 6px;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.inactive-account {
+  opacity: 0.6;
+}
+
+.inactive-account:hover,
+.inactive-account:focus-within {
+  opacity: 0.9;
+}
+
 .unknown {
   color: var(--dim);
   font-size: 14px;

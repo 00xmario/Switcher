@@ -715,6 +715,30 @@ function accountHTML(account) {
     </div>`;
 }
 
+// inactiveAccountHTML is an account the user made inactive: a dim row with
+// no usage, under its provider's active accounts. Its menu makes it active
+// again or removes it.
+function inactiveAccountHTML(account) {
+  const plan = PLAN_NAMES[account.plan] || account.plan || '';
+  return `
+    <div class="account inactive-account" data-id="${escapeHTML(account.id)}">
+      <div class="account-head">
+        <div class="who">
+          ${accountIdentityHTML(account, false)}
+          <div class="meta">${plan ? `<span>${escapeHTML(plan)}</span>` : ''}<span>Inactive</span></div>
+        </div>
+        <div class="actions">
+          <button class="account-menu-trigger" data-account-menu type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHTML(account.email)}" title="More account actions">⋯</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function inactiveListHTML(accounts) {
+  if (!accounts.length) return '';
+  return `<div class="inactive-list"><p class="inactive-head">Inactive · ${accounts.length}</p>${accounts.map(inactiveAccountHTML).join('')}</div>`;
+}
+
 function compactWindowHTML(win, limit = 0) {
   const left = Math.max(0, Math.min(100, 100 - win.used_percent));
   const remaining = fmtRemaining(win.resets_at);
@@ -925,6 +949,13 @@ function fableResetMenuHTML(account) {
 }
 
 function accountMenuHTML(account) {
+  if (account.inactive === true) {
+    return `
+    <button type="button" role="menuitem" data-act="inactive" data-mode="off" data-account-id="${escapeHTML(account.id)}" title="Switcher checks and uses this account again">Make active</button>
+    ${data.remote?.role === 'client'
+      ? `<p class="menu-note">To remove this account, use Switcher on ${escapeHTML(data.remote.host || 'the computer it is on')}</p>`
+      : `<button type="button" role="menuitem" data-act="delete" data-account-id="${escapeHTML(account.id)}">Remove</button>`}`;
+  }
   const mode = account.auto_use_reset || 'global';
   const labels = { global: 'Global', on: 'On', off: 'Off' };
   return `
@@ -941,6 +972,7 @@ function accountMenuHTML(account) {
     ${usageLimitMenuHTML(account)}
     ${endDateMenuHTML(account)}
     ${ADD_METHOD[account.provider] === 'key' || data.remote?.role === 'client' ? '' : `<button type="button" role="menuitem" data-act="relogin" data-provider="${escapeHTML(account.provider)}" data-account-id="${escapeHTML(account.id)}">Relogin</button>`}
+    <button type="button" role="menuitem" data-act="inactive" data-mode="on" data-account-id="${escapeHTML(account.id)}" title="Keep the account but hide it from the menu bar; Switcher stops checking and using it">Make inactive</button>
     ${data.remote?.role === 'client'
       ? `<p class="menu-note">To remove this account, use Switcher on ${escapeHTML(data.remote.host || 'the computer it is on')}</p>`
       : `<button type="button" role="menuitem" data-act="delete" data-account-id="${escapeHTML(account.id)}">Remove</button>`}`;
@@ -1095,7 +1127,9 @@ function render() {
   if (typeof settingsWaitingForState !== 'undefined' && settingsWaitingForState && data.version && typeof settingsPage !== 'undefined' && !settingsPage.hidden) renderSettings();
   let html = '';
   order.forEach((providerID) => {
-    const accounts = byProvider.get(providerID) || [];
+    const all = byProvider.get(providerID) || [];
+    const accounts = all.filter(a => a.inactive !== true);
+    const inactive = all.filter(a => a.inactive === true);
     html += `
       <section class="provider ${compact ? 'compact-provider' : ''}" data-provider="${escapeHTML(providerID)}" id="provider-${escapeHTML(providerID)}">
         <div class="provider-head" draggable="true">
@@ -1114,8 +1148,9 @@ function render() {
         ${providerID === 'antigravity' ? `<p class="provider-note">Switcher shows Antigravity's quota and, only when you click <b>Use in Antigravity</b>, signs agy and the Antigravity app in to that account. It never sends Antigravity requests through itself or switches it on its own: Google suspends accounts it sees used through other tools or rotated automatically.</p>` : ''}
         ${merge && accounts.length > 1 ? `<div class="account-list merged-list">${accounts.map(mergedAccountHTML).join('')}</div>${mergedWindowsHTML(accounts, providerID)}` : `
         <div class="account-list ${compact && accounts.length ? 'compact-grid' : ''}">
-          ${accounts.length ? accounts.map(compact ? compactAccountHTML : accountHTML).join('') : `<div class="unknown">No accounts yet.</div>`}
+          ${accounts.length ? accounts.map(compact ? compactAccountHTML : accountHTML).join('') : `<div class="unknown">${inactive.length ? 'No active accounts.' : 'No accounts yet.'}</div>`}
         </div>`}
+        ${inactiveListHTML(inactive)}
       </section>`;
   });
   const previousFocus = document.activeElement;
@@ -1468,6 +1503,26 @@ async function runAccountAction(button) {
           render();
         }
         toast(limit ? `Switcher moves away from this account at ${limit}% left` : 'No usage limit on this account');
+        await refreshState();
+      } finally {
+        button.disabled = false;
+      }
+    } else if (button.dataset.act === 'inactive') {
+      const on = button.dataset.mode === 'on';
+      button.disabled = true;
+      try {
+        const res = await api(`/api/accounts/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ inactive: on }),
+        });
+        stateEpoch++;
+        closeAccountMenu();
+        if (res.account) {
+          data = { ...data, accounts: data.accounts.map(a => a.id === id ? mergeAccountMutation(a, res.account) : a) };
+          render();
+        }
+        toast(on ? 'Inactive: hidden from the menu bar, not checked or used' : 'Active again: checking its usage');
         await refreshState();
       } finally {
         button.disabled = false;

@@ -101,6 +101,9 @@ type State struct {
 	// it is still in use: Switcher does not move off it to use up an ending
 	// account.
 	HandPicked map[string]string `json:"hand_picked,omitempty"`
+	// Inactive holds the accounts the user made inactive: kept, but hidden
+	// from the menu bar and never checked or used until made active again.
+	Inactive map[string]bool `json:"inactive,omitempty"`
 }
 
 // ErrNotFound is returned when an account ID does not exist.

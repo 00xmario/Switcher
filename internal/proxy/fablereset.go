@@ -120,7 +120,7 @@ func (m *Manager) autoFableReset(a store.Account) {
 	if ok && usage.Available && !due {
 		delete(m.fableSpent, a.ID)
 	}
-	spent := m.fableSpent[a.ID] || m.refusedLocked(a.ID)
+	spent := m.fableSpent[a.ID] || m.refusedLocked(a.ID) || m.inactiveLocked(a.ID)
 	m.mu.Unlock()
 	if !due || spent || time.Now().Before(wait) {
 		return

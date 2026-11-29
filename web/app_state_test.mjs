@@ -154,6 +154,12 @@ assert.doesNotMatch(accountContext.accountMenuHTML({ id: 'key-id', provider: 'op
 // A Mac using a host cannot remove the host's accounts: the menu says where
 // they are removed instead.
 accountContext.data.remote = { role: 'client', host: 'Studio & Mac' };
+// An inactive account's menu makes it active again or removes it, nothing
+// else; an active one's offers making it inactive.
+const inactiveMenu = accountContext.accountMenuHTML({ id: 'gone-id', provider: 'claude', inactive: true });
+assert.match(inactiveMenu, /data-act="inactive" data-mode="off"/);
+assert.doesNotMatch(inactiveMenu, /data-act="(activate|relogin|auto-reset|fable-reset)"/);
+assert.match(accountContext.accountMenuHTML({ id: 'active-id', provider: 'codex' }), /data-act="inactive" data-mode="on"/);
 const clientMenu = accountContext.accountMenuHTML({ id: 'banked-id', provider: 'codex' });
 assert.doesNotMatch(clientMenu, /data-act="delete"/);
 assert.match(clientMenu, /<p class="menu-note">To remove this account, use Switcher on Studio &amp; Mac<\/p>/);
@@ -246,6 +252,7 @@ const renderContext = vm.createContext({
   LOGOS: { codex: '<svg></svg>' }, PROVIDER_NAMES: { codex: 'Codex' },
   accountHTML: account => `expanded-${account.id}`,
   compactAccountHTML: account => `compact-${account.id}`,
+  inactiveListHTML: accounts => accounts.map(a => `inactive-${a.id}`).join(''),
 });
 const renderStart = source.indexOf('function render() {');
 const renderEnd = source.indexOf('\n/* ---------- usage ---------- */', renderStart);
@@ -257,6 +264,12 @@ renderContext.data.compact_accounts = false;
 renderContext.render();
 assert.equal(compactPage, false);
 assert.match(providersEl.innerHTML, /class="account-list "[\s\S]*expanded-a[\s\S]*expanded-b/);
+// An inactive account leaves the list for the inactive one below it.
+renderContext.data.accounts = [{ id: 'a', provider: 'codex' }, { id: 'b', provider: 'codex', inactive: true }];
+renderContext.render();
+assert.match(providersEl.innerHTML, /expanded-a[\s\S]*<\/div>[\s\S]*inactive-b/);
+assert.doesNotMatch(providersEl.innerHTML, /expanded-b/);
+renderContext.data.accounts = [{ id: 'a', provider: 'codex' }, { id: 'b', provider: 'codex' }];
 // A paired host supplies provider ids; none of them may become markup.
 const realEscape = source.slice(source.indexOf('function escapeHTML(s) {'), source.indexOf('\n// fmtRemaining'));
 vm.runInContext(realEscape, renderContext);

@@ -112,7 +112,7 @@ func (m *Manager) outOfUsageLocked(id string) bool {
 // or -1 when it cannot take over: no credentials, parked, needing a new
 // sign-in, at its limit, or with usage Switcher has not seen. Requires m.mu.
 func (m *Manager) headroomLocked(a store.Account) int {
-	if !hasCredentials(a) || m.exhaustedNow(a.ID) || m.refusedLocked(a.ID) {
+	if !hasCredentials(a) || m.exhaustedNow(a.ID) || m.refusedLocked(a.ID) || m.inactiveLocked(a.ID) {
 		return -1
 	}
 	if h := m.health[a.ID]; h == nil || h.relogin || h.lastSuccess.IsZero() || time.Since(h.lastSuccess) > takeoverFreshness {
@@ -176,7 +176,7 @@ func (m *Manager) takeoverLocked(providerID, exclude string, native bool) (strin
 // at its usage limit, or, with Claude's automatic switching on (auto), out
 // of usage. Requires m.mu.
 func (m *Manager) leaveLocked(id string, auto bool) bool {
-	return m.atLimitLocked(id) || auto && m.outOfUsageLocked(id)
+	return m.inactiveLocked(id) || m.atLimitLocked(id) || auto && m.outOfUsageLocked(id)
 }
 
 // ClaudeRoute is the Claude account a paired Mac's Desktop request should use
@@ -196,7 +196,7 @@ func (m *Manager) ClaudeRoute(account string) string {
 	}
 	// Picked at its limit, perhaps for extra usage: it answers until Anthropic
 	// refuses it (TookOver).
-	if time.Now().Before(m.manualHold[account]) {
+	if time.Now().Before(m.manualHold[account]) && !m.inactiveLocked(account) {
 		return account
 	}
 	// Keep the same stand-in while it has room, so a conversation does not
@@ -435,7 +435,7 @@ func (m *Manager) selectUnder(providerID, id string, stillLocked func() bool) er
 // and the user did not pick it while it was at its limit. Requires m.mu.
 func (m *Manager) leaveDueLocked(id string, auto bool) bool {
 	now := time.Now()
-	return m.leaveLocked(id, auto) && now.After(m.autoSwitchAt[id]) && now.After(m.manualHold[id])
+	return m.leaveLocked(id, auto) && now.After(m.autoSwitchAt[id]) && (now.After(m.manualHold[id]) || m.inactiveLocked(id))
 }
 
 // pullLogin moves Claude Code's login (or, kept, the selection) from from onto

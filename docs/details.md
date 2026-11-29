@@ -325,6 +325,16 @@ required; OpenCode Go uses its own API key.
   Claude identity includes its organization. Older Claude records must first
   verify that identity from their saved token or matching native login; a new
   organization is added separately rather than overwriting an unknown one.
+- **Inactive accounts**: an account can be made inactive from its ⋯ menu
+  (or `switcher inactive <account> on`) instead of removed, such as one whose
+  subscription ended. Switcher keeps it, listed dimmed under its provider's
+  active accounts, but leaves it out of the menu bar and phone, forgets its
+  usage, and never checks its usage, refreshes its token, selects it,
+  switches or fails over to it, uses it first as ending, or spends its
+  resets; the selection and Claude Code's login move off it at once, with
+  or without automatic switching. Using it is refused until it is made
+  active again, which checks its usage right away. This holds for every
+  provider: an inactive Codex account is not used as a Free one either.
 - **Banked resets**: Codex usage-limit resets can be spent from the UI. A
   compact count appears beside the account plan in the web UI and menu bar.
   **Auto-use** can spend one automatically when an account runs out and

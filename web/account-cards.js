@@ -214,10 +214,12 @@ function providerHeadHTML(p) {
 // per provider. Accounts keep their order, as in the menu and the web app.
 export function stateHTML(state, now = Date.now() / 1000, view = phoneView) {
   const hidden = new Set(state.hidden || []);
+  // Inactive accounts are kept in Switcher but of no interest here.
+  const shown = (state.accounts || []).filter(a => a.inactive !== true);
   const order = [...(state.order || [])];
-  for (const a of state.accounts || []) if (!order.includes(a.provider)) order.push(a.provider);
+  for (const a of shown) if (!order.includes(a.provider)) order.push(a.provider);
   const groups = order.filter(p => !hidden.has(p)).map(p => {
-    const accounts = (state.accounts || []).filter(a => a.provider === p);
+    const accounts = shown.filter(a => a.provider === p);
     if (!accounts.length) return '';
     return `<section class="provider" data-provider="${esc(p)}">${providerHeadHTML(p)}<div class="card">${accounts.map(a => accountHTML(a, now, view)).join('')}</div></section>`;
   }).join('');

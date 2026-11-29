@@ -90,7 +90,7 @@ func (m *Manager) failoverLocked(exclude, providerID string) (next string, downg
 			excludeFree = freePlan(a.Plan)
 			continue
 		}
-		if !hasCredentials(a) || m.exhaustedNow(a.ID) {
+		if !hasCredentials(a) || m.exhaustedNow(a.ID) || m.inactiveLocked(a.ID) {
 			continue
 		}
 		limited := m.atLimitLocked(a.ID)
