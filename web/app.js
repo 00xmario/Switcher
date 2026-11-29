@@ -575,6 +575,9 @@ function daysUntil(day) {
 }
 
 function endingMetaHTML(account) {
+  if (account.subscription_refused === true) {
+    return `<span class="routing-warning" title="Claude refused this account's subscription, usually because it was canceled or a payment is past due. Switcher does not use it for a few hours, then tries it again. Pay or renew at claude.ai/settings/billing.">Subscription refused</span>`;
+  }
   const day = endDay(account.end_date);
   if (day) {
     if (account.ending !== true) {

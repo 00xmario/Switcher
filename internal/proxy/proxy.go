@@ -140,11 +140,14 @@ type Manager struct {
 	fableSpent map[string]bool
 	// fableResetting keeps automatic Fable resets to one run at a time.
 	fableResetting atomic.Bool
-	planChecked    map[string]time.Time
-	resetEvents    map[string]ResetEvent
-	resetSerial    uint64
-	quotaRevision  map[string]uint64
-	spentCredits   map[string]map[string]int64
+	// refused is until when an account whose subscription Anthropic refused
+	// stays out (refused.go).
+	refused       map[string]time.Time
+	planChecked   map[string]time.Time
+	resetEvents   map[string]ResetEvent
+	resetSerial   uint64
+	quotaRevision map[string]uint64
+	spentCredits  map[string]map[string]int64
 	// quotaLog records the accounts' quota over time for Insights: usage
 	// readings, limits refused and switches. Nil records nothing.
 	quotaLog *quota.Recorder
@@ -872,7 +875,8 @@ func (m *Manager) liftParkWithRoom(id, email string, gen uint64, parked time.Tim
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// A new park during the check, or a new sign-in, belongs to later evidence.
-	if until, ok := m.exhausted[id]; !ok || !until.Equal(parked) || m.generation[id] != gen {
+	// A refused subscription can still show usage with room.
+	if until, ok := m.exhausted[id]; !ok || !until.Equal(parked) || m.generation[id] != gen || m.refusedLocked(id) {
 		return
 	}
 	if err := m.clearExhaustedLocked(id); err != nil {
@@ -1193,7 +1197,7 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		switch {
-		case resp.StatusCode == http.StatusUnauthorized && !refreshed[account.ID]:
+		case resp.StatusCode == http.StatusUnauthorized && !refreshed[account.ID] && !refusedResponse(resp):
 			refreshed[account.ID] = true
 			drain(resp)
 			// On a failed refresh the next attempt sends the same token; its
@@ -1208,6 +1212,19 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			drain(resp)
 			if readErr != nil || len(body429) > 1<<20 {
 				writeError(w, http.StatusBadGateway, "upstream error response too large or unreadable")
+				return
+			}
+			// A lapsed subscription: no reset clears it, so none is spent;
+			// the request goes on to another account.
+			if provider.SubscriptionRefused(resp.StatusCode, body429) && m.SubscriptionRefused(account.ID) {
+				retry, _, stateErr := m.handleExhaustion(providerID, account.ID, time.Now().Add(refusedFor), epoch, false)
+				if stateErr != nil {
+					log.Printf("proxy: save routing state: %v", stateErr)
+				}
+				if retry {
+					continue
+				}
+				copyResponseStatus(w, resp.StatusCode, body429, resp.Header)
 				return
 			}
 			until, exhausted := prov.ParseRateLimit(r.Context(), account, resp.StatusCode, body429)

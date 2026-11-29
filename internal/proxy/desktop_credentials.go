@@ -43,6 +43,11 @@ func (s *DesktopCredentialSource) OutOfUsage(ctx context.Context, id string, sta
 	if !ok {
 		return false
 	}
+	// A lapsed subscription (canceled, payment past due) moves the
+	// conversation on like an account out of usage.
+	if provider.SubscriptionRefused(status, body) {
+		return s.manager.SubscriptionRefused(id)
+	}
 	until, out := prov.ParseRateLimit(ctx, a, status, body)
 	if rejectedUntil.After(until) {
 		until, out = rejectedUntil, true

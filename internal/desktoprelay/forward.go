@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"switcher/internal/provider"
 )
 
 func stripHop(h http.Header) {
@@ -349,7 +351,8 @@ func (m *Manager) send(w http.ResponseWriter, r *http.Request, path string, body
 	// A rejected selected token gets one refresh and one retry, like the CLI.
 	// If that fails the selected account needs attention in Switcher; passing
 	// the 401 on would make Claude Code doubt its own login instead.
-	if account != "" && resp.StatusCode == http.StatusUnauthorized {
+	refused := subscriptionRefused(resp)
+	if account != "" && resp.StatusCode == http.StatusUnauthorized && !refused {
 		resp.Body.Close()
 		fresh, err := m.cfg.Source.RefreshRejected(ctx, account, credential.AccessToken)
 		if err == nil && (!usable(fresh, account) || fresh.AccessToken == credential.AccessToken) {
@@ -370,10 +373,12 @@ func (m *Manager) send(w http.ResponseWriter, r *http.Request, path string, body
 			return
 		}
 		credential = fresh
+		refused = subscriptionRefused(resp)
 	}
-	// An account that ran out of usage hands the request to another one
+	// An account that ran out of usage, or whose subscription Anthropic
+	// refuses (canceled, payment past due), hands the request to another one
 	// before Desktop sees any of the refusal.
-	if limit != nil && resp.StatusCode == http.StatusTooManyRequests {
+	if limit != nil && (resp.StatusCode == http.StatusTooManyRequests || refused) {
 		const most = 64 << 10
 		head, _ := io.ReadAll(io.LimitReader(resp.Body, most))
 		rest := resp.Body
@@ -396,6 +401,22 @@ func (m *Manager) send(w http.ResponseWriter, r *http.Request, path string, body
 	}
 	record(credential, resp.StatusCode)
 	stream(w, resp)
+}
+
+// subscriptionRefused reports Anthropic's refusal of a lapsed subscription
+// (provider.SubscriptionRefused), keeping the body to send on.
+func subscriptionRefused(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
+		return false
+	}
+	const most = 64 << 10
+	head, _ := io.ReadAll(io.LimitReader(resp.Body, most))
+	rest := resp.Body
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), rest), rest}
+	return provider.SubscriptionRefused(resp.StatusCode, head)
 }
 
 // stream copies a response as it arrives, flushing every chunk.

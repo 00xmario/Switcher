@@ -4,6 +4,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,6 +37,16 @@ func FableWindow(label string) bool {
 func OtherModelWindow(label string) bool {
 	l := strings.ToLower(label)
 	return !FableWindow(label) && (strings.Contains(l, "sonnet") || strings.Contains(l, "opus") || strings.Contains(l, "haiku"))
+}
+
+// SubscriptionRefused reports Anthropic's refusal of a lapsed Claude
+// subscription (canceled, or a payment past due): a 401 or 403 saying OAuth
+// is not allowed for the organization, which Claude Code shows as "Claude
+// Code can't use your Claude subscription, usually because a payment is past
+// due". No usage limit, reset or new sign-in clears it.
+func SubscriptionRefused(status int, body []byte) bool {
+	return (status == http.StatusUnauthorized || status == http.StatusForbidden) &&
+		bytes.Contains(body, []byte("OAuth authentication is currently not allowed for this organization"))
 }
 
 // SpendsAccount reports whether a window at its limit leaves the account out

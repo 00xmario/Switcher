@@ -497,6 +497,9 @@ type accountView struct {
 	EndDate     string `json:"end_date,omitempty"`
 	Ending      bool   `json:"ending,omitempty"`
 	PaidThrough int64  `json:"paid_through,omitempty"`
+	// SubscriptionRefused says Anthropic refused the subscription lately
+	// (canceled or payment past due), so Switcher does not use the account.
+	SubscriptionRefused bool `json:"subscription_refused,omitempty"`
 	// AppLoginAvailable says the provider's own apps share a sign-in
 	// Switcher can set when asked (Antigravity's agy and app);
 	// AppLoginActive that they are signed in with this account.
@@ -630,6 +633,7 @@ func viewBaseWithSettings(a *API, acc store.Account, preferences settings.Settin
 	if v.EndDate = a.Proxy.EndDate(acc.ID); v.EndDate != "" {
 		v.Ending = a.Proxy.Ending(acc.ID)
 	}
+	v.SubscriptionRefused = a.Proxy.Refused(acc.ID)
 	if apps, ok := a.Providers[acc.Provider].(provider.AppLoginProvider); ok {
 		v.AppLoginAvailable = true
 		v.AppLoginActive = a.appLogins.email(acc.Provider, apps) == acc.Email && acc.Email != ""

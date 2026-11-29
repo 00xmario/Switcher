@@ -86,7 +86,7 @@ func (m *Manager) recordAutoSwitchLocked(providerID, where, from, to string) {
 // window at the limit (provider.SpendsAccount). Other models' windows do not
 // make the account run out. Requires m.mu.
 func (m *Manager) outOfUsageLocked(id string) bool {
-	if m.exhaustedNow(id) {
+	if m.exhaustedNow(id) || m.refusedLocked(id) {
 		return true
 	}
 	// A reset just spent shows in usage within seconds (refreshAfterReset):
@@ -112,7 +112,7 @@ func (m *Manager) outOfUsageLocked(id string) bool {
 // or -1 when it cannot take over: no credentials, parked, needing a new
 // sign-in, at its limit, or with usage Switcher has not seen. Requires m.mu.
 func (m *Manager) headroomLocked(a store.Account) int {
-	if !hasCredentials(a) || m.exhaustedNow(a.ID) {
+	if !hasCredentials(a) || m.exhaustedNow(a.ID) || m.refusedLocked(a.ID) {
 		return -1
 	}
 	if h := m.health[a.ID]; h == nil || h.relogin || h.lastSuccess.IsZero() || time.Since(h.lastSuccess) > takeoverFreshness {

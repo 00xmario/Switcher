@@ -49,10 +49,13 @@ func newFailoverSource(next string, out ...string) *failoverSource {
 
 func (s *failoverSource) AccountByUUID(uuid string) string { return s.uuids[uuid] }
 
-func (s *failoverSource) OutOfUsage(_ context.Context, account string, status int, _ []byte, rejectedUntil time.Time) bool {
+func (s *failoverSource) OutOfUsage(_ context.Context, account string, status int, body []byte, rejectedUntil time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.checked = append(s.checked, account)
+	if (status == 401 || status == 403) && strings.Contains(string(body), "OAuth authentication is currently not allowed for this organization") {
+		return true
+	}
 	return status == 429 && (s.out[account] || !rejectedUntil.IsZero())
 }
 
@@ -306,5 +309,45 @@ func TestHostKeepsContinuedThreadsOnTheirAccount(t *testing.T) {
 	}
 	if w := serve(`{}`); w.Code != 200 || !strings.HasPrefix(w.Body.String(), "Bearer token-B") {
 		t.Fatalf("routed request: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// refusedSubscription answers Anthropic's refusal of a lapsed subscription
+// for the given tokens and echoes everything else.
+func refusedSubscription(status int, tokens ...string) transportFunc {
+	return func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		for _, token := range tokens {
+			if r.Header.Get("Authorization") == "Bearer "+token {
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(
+					`{"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization."}}`))}, nil
+			}
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(r.Header.Get("Authorization") + " " + string(body)))}, nil
+	}
+}
+
+// A subscription Anthropic refuses (canceled, payment past due) hands the
+// request to another account like one out of usage, as a 403 or a 401, and
+// a 401 of that kind is not taken for a stale token.
+func TestARefusedSubscriptionHandsTheRequestToAnother(t *testing.T) {
+	for _, status := range []int{403, 401} {
+		cfg := fixtureConfig(t)
+		source := newFailoverSource("B")
+		cfg.Source = source
+		cfg.Transport = refusedSubscription(status, "token-A")
+		m, s := startFixture(t, cfg)
+		c, br := tunnel(t, s)
+		drain(t, send(t, c, br, "/v1/messages", `{}`, sessionA, nil))
+		if _, err := m.Bind(context.Background(), s.ID, sessionA, "A", observed(t, m, s.ID, sessionA).Revision); err != nil {
+			t.Fatal(err)
+		}
+		resp := send(t, c, br, "/v1/messages", `{"n":1}`, sessionA, nil)
+		if got := drain(t, resp); resp.StatusCode != 200 || !strings.HasPrefix(got, "Bearer token-B ") {
+			t.Fatalf("%d: status %d body %q; Desktop must get B's answer", status, resp.StatusCode, got)
+		}
+		if len(source.moves) != 1 || source.moves[0] != [2]string{"A", "B"} {
+			t.Fatalf("%d: moves %v", status, source.moves)
+		}
 	}
 }
