@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -122,5 +123,68 @@ func TestClaudeCodeLeavesAnInactiveAccount(t *testing.T) {
 	}
 	if len(switched) == 0 || switched[0] != "b" {
 		t.Fatalf("switched %v, want b (c is inactive)", switched)
+	}
+}
+
+// Nothing uses an inactive account: no relay credential, no selection, no
+// paired-Mac route of its own, no reset; a pick by hand does not hold Claude
+// Code's login on it.
+func TestNothingUsesAnInactiveAccount(t *testing.T) {
+	m, native := autoManager(t, false, claudeAccount("a"), claudeAccount("b"))
+	m.mu.Lock()
+	m.manualHold["a"] = time.Now().Add(time.Hour)
+	m.mu.Unlock()
+	m.setUsage("b", windows(0, 0))
+	if err := m.SetInactive("a", true); err != nil {
+		t.Fatal(err)
+	}
+	src := &DesktopCredentialSource{manager: m}
+	if _, err := src.Prepare(context.Background(), "a"); err == nil {
+		t.Fatal("the relay got a credential for an inactive account")
+	}
+	if err := m.Activate("a"); !errors.Is(err, ErrInactive) {
+		t.Fatalf("activate: %v", err)
+	}
+	if _, err := m.UseBankedReset(context.Background(), "a", "x"); !errors.Is(err, ErrInactive) {
+		t.Fatalf("reset: %v", err)
+	}
+	var switched []string
+	for i := 0; i < 200 && len(switched) == 0; i++ {
+		m.AutoSwitchNative()
+		native.mu.Lock()
+		switched = append([]string(nil), native.switched...)
+		native.mu.Unlock()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(switched) == 0 || switched[0] != "b" {
+		t.Fatalf("a hand pick held the login on the inactive account: %v", switched)
+	}
+	if err := m.SetInactive("b", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.ClaudeRoute("a"); got != "" {
+		t.Fatalf("route %q with no account to stand in", got)
+	}
+}
+
+// A refused subscription is still refused after a restart.
+func TestARefusalOutlivesARestart(t *testing.T) {
+	dir := t.TempDir()
+	st := store.New(dir)
+	if err := st.Save(claudeAccount("a")); err != nil {
+		t.Fatal(err)
+	}
+	prov := &fakeProvider{id: "claude"}
+	m, err := New(st, map[string]provider.Provider{"claude": prov}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SubscriptionRefused("a")
+	again, err := New(st, map[string]provider.Provider{"claude": prov}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Refused("a") {
+		t.Fatal("refusal lost on restart")
 	}
 }

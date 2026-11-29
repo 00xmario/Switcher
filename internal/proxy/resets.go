@@ -55,6 +55,9 @@ func (m *Manager) UseBankedReset(ctx context.Context, id, creditID string) (stri
 // choose names among those available now, as an automatic reset; "" from
 // choose is ErrNoResetCredits.
 func (m *Manager) useBankedReset(ctx context.Context, id, creditID string, choose func([]provider.ResetCredit) string) (string, error) {
+	if m.Inactive(id) {
+		return "", ErrInactive
+	}
 	lock := m.refreshLock(id)
 	lock.Lock()
 	defer lock.Unlock()

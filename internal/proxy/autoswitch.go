@@ -210,6 +210,10 @@ func (m *Manager) ClaudeRoute(account string) string {
 		m.claudeReroute[account] = next
 		return next
 	}
+	// An inactive account answers nothing, even with no account to stand in.
+	if m.inactiveLocked(account) {
+		return ""
+	}
 	return account
 }
 
@@ -330,7 +334,7 @@ func (m *Manager) autoSwitchLogin(providerID string, native provider.NativeLogin
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.leaveLocked(from, auto) && time.Now().After(m.manualHold[from])
+		return m.leaveLocked(from, auto) && (time.Now().After(m.manualHold[from]) || m.inactiveLocked(from))
 	}
 	why := "ran out of usage"
 	if limited {

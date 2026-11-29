@@ -219,6 +219,7 @@ func New(st *store.Store, providers map[string]provider.Provider, registration [
 		endDates:           validEndDates(state.EndDates),
 		handPicked:         validHandPicks(state.HandPicked, providers),
 		inactive:           validInactive(state.Inactive),
+		refused:            validRefused(state.Refused),
 		planChecked:        map[string]time.Time{},
 		resetEvents:        map[string]ResetEvent{},
 		quotaRevision:      map[string]uint64{},
@@ -360,6 +361,9 @@ func (m *Manager) activateWithReceipt(id, receipt string) error {
 	account, err := m.store.Get(id)
 	if err != nil {
 		return err
+	}
+	if m.inactiveLocked(id) {
+		return ErrInactive
 	}
 	return m.mutateStateLocked(func() {
 		m.active[account.Provider] = id
@@ -1122,6 +1126,7 @@ func (m *Manager) persistLocked() error {
 		EndDates:           maps.Clone(m.endDates),
 		HandPicked:         maps.Clone(m.handPicked),
 		Inactive:           maps.Clone(m.inactive),
+		Refused:            refusedUnix(m.refused),
 	})
 }
 

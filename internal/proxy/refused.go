@@ -34,12 +34,20 @@ func (m *Manager) SubscriptionRefused(id string) bool {
 	}
 	until := time.Now().Add(refusedFor)
 	first := !time.Now().Before(m.refused[id])
-	if m.refused == nil {
-		m.refused = map[string]time.Time{}
-	}
-	m.refused[id] = until
-	if err := m.markExhaustedLocked(id, until); err != nil {
+	// Saved with the park, so a restart keeps both.
+	if err := m.mutateStateLocked(func() {
+		if m.refused == nil {
+			m.refused = map[string]time.Time{}
+		}
+		m.refused[id] = until
+		m.exhausted[id] = until
+		m.quotaRevision[id]++
+	}); err != nil {
 		log.Printf("proxy: save routing state: %v", err)
+		if m.refused == nil {
+			m.refused = map[string]time.Time{}
+		}
+		m.refused[id] = until
 	}
 	m.mu.Unlock()
 	if first {
@@ -55,6 +63,33 @@ func (m *Manager) Refused(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.refusedLocked(id)
+}
+
+// validRefused keeps the saved refusals that have not run out.
+func validRefused(stored map[string]int64) map[string]time.Time {
+	refused := map[string]time.Time{}
+	now := time.Now()
+	for id, unix := range stored {
+		if until := time.Unix(unix, 0); id != "" && until.After(now) {
+			refused[id] = until
+		}
+	}
+	return refused
+}
+
+// refusedUnix is the refusals to save, those that have not run out.
+func refusedUnix(refused map[string]time.Time) map[string]int64 {
+	out := map[string]int64{}
+	now := time.Now()
+	for id, until := range refused {
+		if until.After(now) {
+			out[id] = until.Unix()
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func (m *Manager) refusedLocked(id string) bool {

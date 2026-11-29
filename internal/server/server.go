@@ -2044,7 +2044,7 @@ func (a *API) handleUseReset(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusBadRequest
 		case errors.Is(err, proxy.ErrNoResetCredits):
 			status = http.StatusConflict
-		case errors.Is(err, proxy.ErrResetPending):
+		case errors.Is(err, proxy.ErrResetPending), errors.Is(err, proxy.ErrInactive):
 			status = http.StatusConflict
 		}
 		message := "The reset did not go through"

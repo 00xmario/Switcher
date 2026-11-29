@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"switcher/internal/desktoprelay"
+	"switcher/internal/proxy"
 	"switcher/internal/sessionmeta"
 	"switcher/internal/store"
 )
@@ -370,6 +371,10 @@ func (a *API) desktopRelayClaudeAccount(w http.ResponseWriter, id string) bool {
 	}
 	if account.ID != id || account.Provider != "claude" {
 		writeDesktopRelayBadRequest(w)
+		return false
+	}
+	if a.Proxy != nil && a.Proxy.Inactive(id) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": proxy.ErrInactive.Error()})
 		return false
 	}
 	return true

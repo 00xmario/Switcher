@@ -104,6 +104,10 @@ type State struct {
 	// Inactive holds the accounts the user made inactive: kept, but hidden
 	// from the menu bar and never checked or used until made active again.
 	Inactive map[string]bool `json:"inactive,omitempty"`
+	// Refused holds, per account, until when (unix seconds) Switcher leaves
+	// an account whose subscription Anthropic refused (canceled, payment
+	// past due).
+	Refused map[string]int64 `json:"refused,omitempty"`
 }
 
 // ErrNotFound is returned when an account ID does not exist.

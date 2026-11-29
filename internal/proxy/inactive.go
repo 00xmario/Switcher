@@ -91,8 +91,10 @@ func (m *Manager) SetInactive(id string, on bool) error {
 		// Old usage is not shown for an account that is not checked.
 		delete(m.lastUsage, id)
 		delete(m.health, id)
-		delete(m.refused, id)
 		delete(m.fableSpent, id)
+		if on {
+			delete(m.manualHold, id)
+		}
 		m.quotaRevision[id]++
 	}
 	m.mu.Unlock()

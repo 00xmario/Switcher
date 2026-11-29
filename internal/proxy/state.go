@@ -20,6 +20,7 @@ type routingSnapshot struct {
 	endDates              map[string]string
 	handPicked            map[string]string
 	inactive              map[string]bool
+	refused               map[string]time.Time
 }
 
 func (m *Manager) routingSnapshotLocked() routingSnapshot {
@@ -28,7 +29,7 @@ func (m *Manager) routingSnapshotLocked() routingSnapshot {
 		order: append([]string(nil), m.order...), hidden: append([]string(nil), m.hidden...),
 		managementKey: m.managementKey, nativeCommit: m.nativeClaudeCommit, keptLoginAligned: m.keptLoginAligned,
 		limits: maps.Clone(m.limits), endDates: maps.Clone(m.endDates), handPicked: maps.Clone(m.handPicked),
-		inactive: maps.Clone(m.inactive)}
+		inactive: maps.Clone(m.inactive), refused: maps.Clone(m.refused)}
 }
 
 func (s routingSnapshot) restore(m *Manager) {
@@ -40,6 +41,7 @@ func (s routingSnapshot) restore(m *Manager) {
 	m.endDates = s.endDates
 	m.handPicked = s.handPicked
 	m.inactive = s.inactive
+	m.refused = s.refused
 }
 
 func (m *Manager) mutateStateLocked(change func()) error {
@@ -57,6 +59,7 @@ func (m *Manager) removeRoutingLocked(id string) {
 	delete(m.limits, id)
 	delete(m.endDates, id)
 	delete(m.inactive, id)
+	delete(m.refused, id)
 	for providerID, picked := range m.handPicked {
 		if picked == id {
 			delete(m.handPicked, providerID)
