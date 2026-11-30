@@ -445,7 +445,7 @@ var remotePaths = []string{"/remote/", "/api/accounts/", "/api/usage/refresh", "
 var remoteExactPaths = []string{"/api/state", "/api/state/changes", "/api/update", "/api/update/check", "/api/system",
 	"/api/system/apps", "/api/agent-skill", "/api/tokens/device", "/api/tokens/ledgers", "/api/insights/limits", "/api/insights/codex-days",
 	"/api/login", "/api/accounts",
-	"/api/antigravity/local", "/api/antigravity/local/enable", "/api/antigravity/local/disable", "/api/antigravity/local/dismiss", "/api/antigravity/local/mode"}
+	"/api/antigravity/local", "/api/antigravity/local/enable", "/api/antigravity/local/disable", "/api/antigravity/local/dismiss", "/api/antigravity/local/mode", "/api/antigravity/local/sync"}
 
 func allowedRemotePath(path string) bool {
 	if slices.Contains(remoteExactPaths, path) {

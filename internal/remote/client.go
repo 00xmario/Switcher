@@ -1083,6 +1083,7 @@ var antigravityLocalMethods = map[string]string{
 	"/api/antigravity/local/disable": http.MethodPost,
 	"/api/antigravity/local/dismiss": http.MethodPost,
 	"/api/antigravity/local/mode":    http.MethodPost,
+	"/api/antigravity/local/sync":    http.MethodPost,
 }
 
 func forwarded(path string) bool {
@@ -1449,7 +1450,7 @@ func sanitizeAntigravityLocalMap(parent map[string]any, key string) {
 	if m, _ := ag["mode"].(string); m == "oauth" {
 		clean["mode"] = "oauth"
 	}
-	for _, bk := range []string{"enabled", "agy_installed", "hook_installed", "existing_statusline", "has_quota"} {
+	for _, bk := range []string{"enabled", "agy_installed", "hook_installed", "existing_statusline", "has_quota", "syncing"} {
 		if v, ok := ag[bk].(bool); ok {
 			clean[bk] = v
 		}
@@ -1556,6 +1557,9 @@ func (c *Client) serveAntigravityLocal(w http.ResponseWriter, r *http.Request) {
 	}
 	if v, ok := parsed["existing_statusline"].(bool); ok {
 		out["existing_statusline"] = v
+	}
+	if v, ok := parsed["updated"].(bool); ok {
+		out["updated"] = v
 	}
 	if v, ok := parsed["message"].(string); ok {
 		out["message"] = truncateRunes(plainLong(v), 512)

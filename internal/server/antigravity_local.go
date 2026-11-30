@@ -22,6 +22,7 @@ func (a *API) registerAntigravityLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/antigravity/local/disable", a.changing(a.handleAntigravityLocalDisable))
 	mux.HandleFunc("POST /api/antigravity/local/dismiss", a.changing(a.handleAntigravityLocalDismiss))
 	mux.HandleFunc("POST /api/antigravity/local/mode", a.changing(a.handleAntigravityMode))
+	mux.HandleFunc("POST /api/antigravity/local/sync", a.changing(a.handleAntigravityLocalSync))
 }
 
 func allowAntigravityLocal(w http.ResponseWriter, r *http.Request) bool {
@@ -29,6 +30,13 @@ func allowAntigravityLocal(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	return loopbackOnly(w, r)
+}
+
+func allowAntigravityLocalQuiet(r *http.Request) bool {
+	if _, paired := remote.PairedDevice(r); paired {
+		return true
+	}
+	return isLoopbackRequest(r)
 }
 
 func (a *API) antigravityMode(preferences settings.Settings) string {
@@ -78,7 +86,7 @@ func (a *API) localAntigravityAccountView(ctx context.Context, preferences setti
 			Plan:      snap.Plan,
 		}
 		cond := "usage_current"
-		if snap.UpdatedAt > 0 && time.Since(time.Unix(snap.UpdatedAt, 0)) > 24*time.Hour {
+		if snap.UpdatedAt > 0 && time.Since(time.Unix(snap.UpdatedAt, 0)) > 30*time.Minute {
 			cond = "usage_stale"
 		}
 		v.Health = proxy.Health{
@@ -87,8 +95,12 @@ func (a *API) localAntigravityAccountView(ctx context.Context, preferences setti
 			LastUsageSuccess: snap.UpdatedAt,
 		}
 	} else {
+		cond := "usage_unavailable"
+		if a.AntigravityLocal.Syncing() {
+			cond = "checking"
+		}
 		v.Health = proxy.Health{
-			Condition: "checking",
+			Condition: cond,
 		}
 	}
 	return v, true
@@ -146,13 +158,42 @@ func (a *API) handleAntigravityLocalEnable(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	a.AntigravityLocal.InvalidateDetection()
+	a.AntigravityLocal.StartSyncAsync(func() {
+		a.StateChanged()
+	})
 	status := a.antigravityLocalStatus(r.Context(), a.preferenceSnapshot())
 	resp := map[string]any{"status": "ok", "antigravity_local": status}
 	if existingCustom {
 		resp["existing_statusline"] = true
-		resp["message"] = "Local quota mode enabled. Your existing agy statusLine script was kept intact; pipe its stdin to `switcher antigravity-statusline` to feed Switcher."
+		resp["message"] = "Local quota mode enabled — syncing now via agy. Your existing agy statusLine script was kept intact."
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (a *API) handleAntigravityLocalSync(w http.ResponseWriter, r *http.Request) {
+	if !allowAntigravityLocal(w, r) {
+		return
+	}
+	if a.Settings == nil || a.AntigravityLocal == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "local Antigravity monitoring is unavailable"})
+		return
+	}
+	prefs := a.preferenceSnapshot()
+	if a.antigravityMode(prefs) != antigravity.ModeLocal || !prefs.AntigravityLocalEnabled {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "enable Safe local Antigravity mode first"})
+		return
+	}
+	updated, err := a.AntigravityLocal.SyncNow(r.Context())
+	if err != nil {
+		log.Printf("antigravity local: sync failed: %v", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "could not sync quota from agy; check that agy is installed and signed in"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":            "ok",
+		"updated":           updated,
+		"antigravity_local": a.antigravityLocalStatus(r.Context(), a.preferenceSnapshot()),
+	})
 }
 
 func (a *API) handleAntigravityLocalDisable(w http.ResponseWriter, r *http.Request) {
@@ -163,6 +204,7 @@ func (a *API) handleAntigravityLocalDisable(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "local Antigravity monitoring is unavailable"})
 		return
 	}
+	a.AntigravityLocal.CancelSync()
 	if err := a.AntigravityLocal.UninstallHook(); err != nil {
 		log.Printf("antigravity local: uninstall hook failed: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not update agy statusLine settings"})

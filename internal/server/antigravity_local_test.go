@@ -81,6 +81,9 @@ func newAntigravityLocalTestAPI(t *testing.T) (*API, http.Handler, *store.Store,
 	agLocal := antigravity.NewLocalManager(dir, home, "/usr/local/bin/switcher", func(context.Context) (string, error) {
 		return "local-agy@example.com", nil
 	})
+	agLocal.SetSyncRunner(func(context.Context) (bool, error) {
+		return false, nil
+	})
 	api := &API{
 		Store:            st,
 		Settings:         set,
@@ -138,6 +141,7 @@ func TestAntigravitySafeLocalModeDefaultsAndRoutes(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/antigravity/local", ""},
 		{http.MethodPost, "/api/antigravity/local/enable", ""},
+		{http.MethodPost, "/api/antigravity/local/sync", ""},
 		{http.MethodPost, "/api/antigravity/local/mode", `{"mode":"oauth"}`},
 	} {
 		req := httptest.NewRequest(tc.method, "https://192.0.2.5:8787"+tc.path, strings.NewReader(tc.body))
@@ -222,6 +226,15 @@ func TestAntigravitySafeLocalModeDefaultsAndRoutes(t *testing.T) {
 	usage := acc["usage"].(map[string]any)
 	if usage["available"] != true || len(usage["windows"].([]any)) != 1 {
 		t.Fatalf("unexpected local usage: %+v", usage)
+	}
+
+	// 4b. Manual POST /api/antigravity/local/sync works when enabled.
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8787/api/antigravity/local/sync", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sync = %d: %s", rec.Code, rec.Body.String())
 	}
 
 	// 5. Disable removes synthetic card and hook.

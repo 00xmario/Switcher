@@ -562,9 +562,11 @@ console.log('State ordering and fast Recheck reconciliation: OK');
   });
   assert.match(localCard, /local-agy-status[\s\S]*Local via agy/);
   assert.match(localCard, /Synced locally via agy/);
+  assert.match(localCard, /data-act="ag-local-sync"/, 'local agy card should offer on-demand agy PTY sync');
   assert.doesNotMatch(localCard, /data-act="recheck"|data-act="activate"/, 'local agy card must never offer OAuth recheck or activate');
 
   const localMenu = accountContext.accountMenuHTML({ id: 'antigravity-local', provider: 'antigravity', source: 'local_agy' });
+  assert.match(localMenu, /data-act="ag-local-sync"[\s\S]*Refresh quota via agy/);
   assert.match(localMenu, /data-act="ag-local-disable"[\s\S]*Disconnect local agy/);
   assert.match(localMenu, /data-act="ag-settings"[\s\S]*Antigravity settings/);
   assert.doesNotMatch(localMenu, /data-act="relogin"|data-act="delete"|data-act="inactive"|data-act="usage-limit"/);

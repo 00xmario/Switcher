@@ -678,7 +678,8 @@ function accountHTML(account) {
   const isActive = accountIsSelected(account);
   const activationPending = pendingActivations.has(account.id);
   const status = statusOf(account);
-  const recheckPending = pendingRechecks.has(account.id);
+  const localSyncPending = localAGY && ((typeof agLocalSyncPending !== 'undefined' && agLocalSyncPending) || data.antigravity_local?.syncing === true);
+  const recheckPending = localAGY ? localSyncPending : pendingRechecks.has(account.id);
   const health = recheckPending
     ? { condition: 'checking' }
     : (account.health || { condition: 'checking' });
@@ -687,10 +688,9 @@ function accountHTML(account) {
   if (account.usage && account.usage.windows && account.usage.windows.length) {
     windows = `<div class="windows">${account.usage.windows.map(w => windowHTML(w, account.provider, account.usage_limit)).join('')}</div>`;
   } else if (localAGY) {
-    const customHook = data.antigravity_local?.existing_statusline === true;
-    windows = `<div class="unknown">${customHook
-      ? 'Your custom <code>agy</code> statusLine script was kept intact. Pipe its stdin to <code>switcher antigravity-statusline</code> to sync quota here.'
-      : 'Waiting for quota from <code>agy</code>. Open an <code>agy</code> session or run <code>/usage</code> in <code>agy</code> — Switcher updates passively with zero Google OAuth.'}</div>`;
+    windows = `<div class="unknown">${localSyncPending
+      ? 'Syncing quota via <code>agy</code>… Switcher refreshes automatically every few minutes using the official <code>agy</code> CLI with zero Google OAuth.'
+      : 'No quota synced yet. Click Refresh to sync via <code>agy</code>, or check that <code>agy</code> is installed and signed in.'}</div>`;
   } else if (account.usage) {
     windows = `<div class="unknown">Usage unavailable right now.</div>`;
   } else {
@@ -711,7 +711,11 @@ function accountHTML(account) {
         </div>
         <div class="actions">
           ${isActive || localAGY ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''} ${account.native_switch_available ? 'title="Switch Claude Code’s native login and Switcher’s Claude proxy"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
-          ${localAGY ? '' : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
+          ${localAGY
+            ? `<button class="recheck-btn ${localSyncPending ? 'busy' : ''}" data-act="ag-local-sync" type="button" aria-label="Refresh Antigravity quota via agy" title="Refresh quota via agy" aria-disabled="${localSyncPending}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>
+          </button>`
+            : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>
           </button>`}
           <button class="account-menu-trigger" data-account-menu type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHTML(account.email)}" title="More account actions">⋯</button>
@@ -821,15 +825,16 @@ function compactAccountHTML(account) {
   const isActive = accountIsSelected(account);
   const activationPending = pendingActivations.has(account.id);
   const status = statusOf(account);
-  const recheckPending = pendingRechecks.has(account.id);
+  const localSyncPending = localAGY && ((typeof agLocalSyncPending !== 'undefined' && agLocalSyncPending) || data.antigravity_local?.syncing === true);
+  const recheckPending = localAGY ? localSyncPending : pendingRechecks.has(account.id);
   const health = recheckPending ? { condition: 'checking' } : (account.health || { condition: 'checking' });
   const plan = PLAN_NAMES[account.plan] || account.plan || (localAGY ? 'Local via agy' : 'Unknown');
   const windows = account.usage?.windows?.length
     ? account.usage.windows.map(w => compactWindowHTML(w, account.usage_limit)).join('')
     : localAGY
-      ? `<p class="compact-unknown">${data.antigravity_local?.existing_statusline === true
-          ? 'Custom <code>agy</code> statusLine kept — pipe its stdin to <code>switcher antigravity-statusline</code>.'
-          : 'Waiting for an <code>agy</code> session — open <code>agy</code> or run <code>/usage</code>.'}</p>`
+      ? `<p class="compact-unknown">${localSyncPending
+          ? 'Syncing quota via <code>agy</code>… refreshes automatically with zero Google OAuth.'
+          : 'No quota synced yet — click Sync via agy.'}</p>`
       : `<p class="compact-unknown">${health.condition === 'checking' ? 'Checking usage…' : health.condition === 'needs_relogin' ? 'Relogin needed to check usage.' : 'Usage unavailable right now.'}</p>`;
   return `
     <div class="account compact-card ${isActive ? 'active' : ''}${localAGY ? ' local-agy-account' : ''}" data-id="${escapeHTML(account.id)}">
@@ -847,12 +852,16 @@ function compactAccountHTML(account) {
       </div>
       <div class="account-health ${escapeHTML(health.condition)}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(accountHealthText(account, health))}</div>
       <div class="compact-windows">${windows}${compactCreditsHTML(account.reset_credits)}</div>
-      ${localAGY ? '' : `<div class="compact-actions">
-        <button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-disabled="${recheckPending}">
+      <div class="compact-actions">
+        ${localAGY
+          ? `<button class="recheck-btn ${localSyncPending ? 'busy' : ''}" data-act="ag-local-sync" type="button" aria-disabled="${localSyncPending}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>Sync via agy
+        </button>`
+          : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-disabled="${recheckPending}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>Refresh quota
         </button>
-        ${isActive ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
-      </div>`}
+        ${isActive ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}`}
+      </div>
     </div>`;
 }
 
@@ -868,7 +877,8 @@ function mergedAccountHTML(account) {
   const localAGY = isLocalAGY(account);
   const isActive = accountIsSelected(account);
   const activationPending = pendingActivations.has(account.id);
-  const recheckPending = pendingRechecks.has(account.id);
+  const localSyncPending = localAGY && ((typeof agLocalSyncPending !== 'undefined' && agLocalSyncPending) || data.antigravity_local?.syncing === true);
+  const recheckPending = localAGY ? localSyncPending : pendingRechecks.has(account.id);
   const health = recheckPending ? { condition: 'checking' } : (account.health || { condition: 'checking' });
   const plan = PLAN_NAMES[account.plan] || account.plan || '';
   return `
@@ -887,7 +897,11 @@ function mergedAccountHTML(account) {
         </div>
         <div class="actions">
           ${isActive || localAGY ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
-          ${localAGY ? '' : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
+          ${localAGY
+            ? `<button class="recheck-btn ${localSyncPending ? 'busy' : ''}" data-act="ag-local-sync" type="button" aria-label="Refresh Antigravity quota via agy" title="Refresh quota via agy" aria-disabled="${localSyncPending}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>
+          </button>`
+            : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>
           </button>`}
           <button class="account-menu-trigger" data-account-menu type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHTML(account.email)}" title="More account actions">⋯</button>
@@ -944,10 +958,11 @@ function isLocalAGY(account) {
 
 function accountHealthText(account, health) {
   if (!isLocalAGY(account)) return healthText(health);
+  if ((typeof agLocalSyncPending !== 'undefined' && agLocalSyncPending) || data.antigravity_local?.syncing === true) {
+    return 'Syncing via agy…';
+  }
   if (!account.usage?.windows?.length) {
-    return data.antigravity_local?.existing_statusline
-      ? 'Waiting for agy · pipe custom statusLine stdin'
-      : 'Waiting for an agy session';
+    return 'Waiting for first agy sync';
   }
   if (health?.condition === 'usage_stale') {
     const mins = health.last_usage_success ? Math.max(1, Math.floor((Date.now() / 1000 - health.last_usage_success) / 60)) : 0;
@@ -1008,7 +1023,9 @@ function fableResetMenuHTML(account) {
 
 function accountMenuHTML(account) {
   if (isLocalAGY(account)) {
+    const syncing = (typeof agLocalSyncPending !== 'undefined' && agLocalSyncPending) || data.antigravity_local?.syncing === true;
     return `
+    <button type="button" role="menuitem" data-act="ag-local-sync" ${syncing ? 'disabled aria-busy="true"' : ''}>${syncing ? 'Syncing via agy…' : 'Refresh quota via agy'}</button>
     <button type="button" role="menuitem" data-act="ag-local-disable">Disconnect local agy</button>
     <button type="button" role="menuitem" data-act="ag-settings">Antigravity settings…</button>`;
   }
@@ -1237,7 +1254,7 @@ function render() {
   const compact = data.compact_accounts === true;
   const merge = data.merge_accounts === true;
   document.body.classList.toggle('compact-account-view', compact);
-  const focusedRecheck = document.activeElement?.matches?.('button[data-act="recheck"]')
+  const focusedRecheck = document.activeElement?.matches?.('button[data-act="recheck"], button[data-act="ag-local-sync"]')
     ? document.activeElement.closest('.account')?.dataset.id : null;
   const focusedMenu = document.activeElement?.matches?.('button[data-account-menu]')
     ? document.activeElement.closest('.account')?.dataset.id
@@ -1269,7 +1286,7 @@ function render() {
     const providerNote = providerID !== 'antigravity'
       ? ''
       : agIsLocal
-        ? `<p class="provider-note">Safe local mode: reads quota passively from <code>agy</code>’s built-in statusLine. Switcher never signs in to Google or polls Google’s servers. <button type="button" class="inline-link" data-act="ag-settings">Change mode in Settings</button></p>`
+        ? `<p class="provider-note">Safe local mode: reads quota via <code>agy</code>’s built-in statusLine and refreshes automatically using the official <code>agy</code> CLI. Switcher never signs in to Google or calls Google’s servers directly. <button type="button" class="inline-link" data-act="ag-settings">Change mode in Settings</button></p>`
         : `<p class="provider-note">Direct OAuth mode: Switcher polls Google for Antigravity quota and, only when you click <b>Use in Antigravity</b>, signs <code>agy</code> and the Antigravity app in. Because this uses an unofficial OAuth client, Google’s ToS risk applies. <button type="button" class="inline-link" data-act="ag-settings">Switch to Safe local in Settings</button></p>`;
     const emptyBody = agIsLocal
       ? antigravityLocalEmptyHTML(agLocal, agOAuthCount)
@@ -1543,6 +1560,25 @@ async function runAccountAction(button) {
     setPage('settings');
     return;
   }
+  if (act === 'ag-local-sync') {
+    if (agLocalSyncPending || data.antigravity_local?.syncing === true) return;
+    agLocalSyncPending = true;
+    closeAccountMenu();
+    render();
+    try {
+      const res = await api('/api/antigravity/local/sync', { method: 'POST', timeoutMs: 25000 });
+      stateEpoch++;
+      await refreshState();
+      if (typeof settingsPage !== 'undefined' && !settingsPage.hidden) refreshAntigravitySettingsCard();
+      toast(res?.updated === false ? 'Antigravity quota is already up to date' : 'Antigravity quota refreshed via agy');
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      agLocalSyncPending = false;
+      if (data) render();
+    }
+    return;
+  }
   if (act === 'ag-local-enable' || act === 'ag-local-disable' || act === 'ag-local-dismiss') {
     if (agSettingsBusy) return;
     agSettingsBusy = true;
@@ -1558,7 +1594,7 @@ async function runAccountAction(button) {
       closeAccountMenu();
       if (res?.antigravity_local) data = { ...data, antigravity_local: res.antigravity_local };
       if (act === 'ag-local-enable') {
-        toast(res?.message || 'Antigravity local quota enabled — open agy or run /usage to sync');
+        toast(res?.message || 'Antigravity local quota enabled — syncing now via agy');
       } else if (act === 'ag-local-disable') {
         toast('Disconnected local agy quota');
       } else {
@@ -3075,6 +3111,7 @@ async function refreshSkillCard(request) {
 }
 
 let agSettingsBusy = false;
+let agLocalSyncPending = false;
 
 function refreshAntigravitySettingsCard() {
   if (agSettingsBusy || typeof settingsPage === 'undefined' || settingsPage.hidden) return;
@@ -3142,7 +3179,7 @@ function bindAntigravitySettingsCard(body) {
         const res = await api(enable ? '/api/antigravity/local/enable' : '/api/antigravity/local/disable', { method: 'POST' });
         stateEpoch++;
         if (res?.antigravity_local) data = { ...data, antigravity_local: res.antigravity_local };
-        toast(enable ? (res?.message || 'Antigravity local quota enabled — open agy or run /usage to sync') : 'Disconnected local agy quota');
+        toast(enable ? (res?.message || 'Antigravity local quota enabled — syncing now via agy') : 'Disconnected local agy quota');
         await refreshState();
       } catch (err) {
         toast(err.message);

@@ -172,7 +172,7 @@ export function accountHTML(a, now = Date.now() / 1000, view = phoneView) {
   ].join('');
   const usage = windows.length
     ? `<span class="lines${bars ? '' : ' no-bars'}">${windows.map(w => windowHTML(w, now, a.usage_limit)).join('')}</span>`
-    : `<span class="note">${localAGY ? 'Waiting for an agy session — open agy or run /usage' : 'No usage reported yet'}</span>`;
+    : `<span class="note">${localAGY ? (condition === 'checking' ? 'Syncing quota via agy…' : 'No quota synced yet') : 'No usage reported yet'}</span>`;
   const body = `${title}${notes}${usage}`;
   const main = active
     ? `<div class="row-main">${body}</div>`

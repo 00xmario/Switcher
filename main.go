@@ -528,7 +528,12 @@ func run(port, desktopRelayPort int) {
 	// The paired computers' latest usage, kept in memory only, is written
 	// before an update or a change of listeners replaces this process.
 	reexec.BeforeExec(api.UsageDevices.Flush)
-	reexec.BeforeExec(func() { _ = quotaLog.Flush() })
+	reexec.BeforeExec(func() {
+		_ = quotaLog.Flush()
+		if api.AntigravityLocal != nil {
+			api.AntigravityLocal.CancelSync()
+		}
+	})
 	// Usage added up across a host and the computers that use it: this
 	// computer's own, and the others' as the host keeps them.
 	usageService.SetIdentity(api.UsageIdentity)
@@ -541,6 +546,12 @@ func run(port, desktopRelayPort int) {
 		refresh := func() {
 			if !remoteClient.Connected() {
 				proxyManager.RefreshUsageAll(context.Background())
+				if !proxyManager.HandedBack() {
+					cur := settingsStore.Load()
+					if antigravity.NormalizeMode(cur.AntigravityMode) == antigravity.ModeLocal && cur.AntigravityLocalEnabled && api.AntigravityLocal != nil {
+						_, _ = api.AntigravityLocal.SyncIfStale(context.Background(), antigravity.DefaultAutoSyncInterval)
+					}
+				}
 				// Screens waiting for a change see the new usage now.
 				api.StateChanged()
 			}
@@ -743,6 +754,9 @@ func run(port, desktopRelayPort int) {
 	// and the quota history.
 	api.UsageDevices.Flush()
 	_ = quotaLog.Flush()
+	if api.AntigravityLocal != nil {
+		api.AntigravityLocal.CancelSync()
+	}
 	if desktopRelay != nil {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if err := desktopRelay.Close(closeCtx); err != nil {

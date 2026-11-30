@@ -310,6 +310,88 @@ func TestCleanShortRuneSafeAndBidiStripped(t *testing.T) {
 	}
 }
 
+func TestLocalManagerSyncIfStaleSingleFlightAndBackoff(t *testing.T) {
+	cfg := t.TempDir()
+	home := t.TempDir()
+	m := NewLocalManager(cfg, home, "/usr/bin/switcher", nil)
+
+	calls := 0
+	started := make(chan struct{})
+	release := make(chan struct{})
+	m.SetSyncRunner(func(ctx context.Context) (bool, error) {
+		calls++
+		if calls == 1 {
+			close(started)
+			<-release
+		}
+		_, err := IngestStatusLine(strings.NewReader(`{
+			"product":"antigravity",
+			"email":"sync@example.com",
+			"quota":{"gemini-5h":{"remaining_fraction":0.7,"reset_in_seconds":1800}}
+		}`), cfg, time.Now().UTC())
+		return err == nil, err
+	})
+
+	// Two concurrent SyncNow calls must coalesce into one runner invocation.
+	done1 := make(chan bool, 1)
+	go func() {
+		u, err := m.SyncNow(context.Background())
+		if err != nil {
+			t.Errorf("sync 1 error: %v", err)
+		}
+		done1 <- u
+	}()
+	<-started
+	if !m.Syncing() {
+		t.Fatal("expected Syncing() == true while runner is active")
+	}
+	done2 := make(chan bool, 1)
+	go func() {
+		u, err := m.SyncNow(context.Background())
+		if err != nil {
+			t.Errorf("sync 2 error: %v", err)
+		}
+		done2 <- u
+	}()
+	close(release)
+	if !<-done1 || !<-done2 {
+		t.Fatal("expected both coalesced callers to observe updated=true")
+	}
+	if calls != 1 {
+		t.Fatalf("expected 1 single-flight call, got %d", calls)
+	}
+
+	// Fresh snapshot must make SyncIfStale a 0-call no-op.
+	updated, err := m.SyncIfStale(context.Background(), 5*time.Minute)
+	if err != nil || updated || calls != 1 {
+		t.Fatalf("SyncIfStale with fresh snapshot = (%v, %v), calls=%d", updated, err, calls)
+	}
+
+	// Failure triggers backoff for SyncIfStale.
+	m2 := NewLocalManager(t.TempDir(), home, "/usr/bin/switcher", nil)
+	failCalls := 0
+	m2.SetSyncRunner(func(ctx context.Context) (bool, error) {
+		failCalls++
+		return false, errors.New("agy not signed in")
+	})
+	if _, err := m2.SyncIfStale(context.Background(), 5*time.Minute); err == nil {
+		t.Fatal("expected error from failing sync runner")
+	}
+	if _, err := m2.SyncIfStale(context.Background(), 5*time.Minute); err != nil || failCalls != 1 {
+		t.Fatalf("expected backoff to suppress second SyncIfStale, failCalls=%d err=%v", failCalls, err)
+	}
+
+	// ensureTermEnv appends TERM when missing and preserves existing TERM.
+	withTerm := ensureTermEnv([]string{"HOME=/tmp"})
+	if len(withTerm) != 2 || withTerm[1] != "TERM=xterm-256color" {
+		t.Fatalf("ensureTermEnv missing TERM = %v", withTerm)
+	}
+	kept := ensureTermEnv([]string{"TERM=vt100"})
+	if len(kept) != 1 || kept[0] != "TERM=vt100" {
+		t.Fatalf("ensureTermEnv existing TERM = %v", kept)
+	}
+}
+
 func TestLocalManagerSnapshotCachingAndStatus(t *testing.T) {
 	cfg := t.TempDir()
 	home := t.TempDir()

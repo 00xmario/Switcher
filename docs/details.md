@@ -83,16 +83,20 @@ required; OpenCode Go uses its own API key.
   Mac's accounts saves the limit on that host, where it applies to every Mac
   (`PATCH /api/accounts/{id}` with `{"usage_limit": 10}`; `0` removes it).
 - **Antigravity**: Switcher defaults to **Safe local (`agy`) mode**, which
-  reads Antigravity quota passively from `agy`'s documented `statusLine` hook
+  reads Antigravity quota via `agy`'s documented `statusLine` hook
   (`~/.gemini/antigravity-cli/settings.json` → `switcher antigravity-statusline`
-  with `stack_with_default: true`). In Safe local mode Switcher never signs in
-  to Google, stores Google OAuth tokens, refreshes tokens, or polls
+  with `stack_with_default: true`) and automatically refreshes every 5 minutes
+  (as well as on enable and manual refresh) by briefly launching the official
+  `agy` CLI inside a PTY with a session-only `--settings` override—so quota
+  stays fresh even if you use Antigravity through T3 Code or the IDE rather
+  than the `agy` terminal. In Safe local mode Switcher never signs in to
+  Google, stores Google OAuth tokens, refreshes tokens, or calls
   `daily-cloudcode-pa.googleapis.com`; it detects a signed-in `agy` session on
   the machine and asks before adding its read-only quota card, caching the last
   sanitized snapshot in `~/.switcher/antigravity-local-quota.json` (0600) and
   never overwriting an existing custom `statusLine`. The tradeoff is that Safe
   local mode shows only the single account signed in to `agy` on that machine
-  (updating while `agy` runs) with no multi-account switching. You can still
+  with no multi-account switching. You can still
   opt in to **Direct OAuth (legacy)** mode in **Settings → Switching** if you
   want multi-account quota polling and **Use in Antigravity** (the card's
   button, `switcher use`), which writes the account's sign-in where `agy` and

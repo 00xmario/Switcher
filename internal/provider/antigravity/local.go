@@ -69,6 +69,7 @@ type LocalStatus struct {
 	ExistingStatusLine bool   `json:"existing_statusline,omitempty"`
 	UpdatedAt          int64  `json:"updated_at,omitempty"`
 	HasQuota           bool   `json:"has_quota,omitempty"`
+	Syncing            bool   `json:"syncing,omitempty"`
 }
 
 // NormalizeMode maps any stored setting value to ModeLocal or ModeOAuth.
@@ -323,6 +324,11 @@ type LocalManager struct {
 	detectedEmail string
 	detectedAt    time.Time
 	detectCh      chan struct{}
+
+	syncFlight   *syncFlight
+	lastSyncAt   time.Time
+	lastSyncFail time.Time
+	syncRunner   func(context.Context) (bool, error)
 }
 
 // NewLocalManager constructs a LocalManager rooted at Switcher's configDir and
@@ -776,6 +782,7 @@ func (m *LocalManager) Status(ctx context.Context, mode string, enabled bool, di
 		ExistingStatusLine: existingOther,
 		UpdatedAt:          snap.UpdatedAt,
 		HasQuota:           hasSnap && len(snap.Windows) > 0,
+		Syncing:            m.Syncing(),
 	}
 }
 

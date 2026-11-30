@@ -1853,6 +1853,12 @@ func (a *API) handleUsageRefresh(w http.ResponseWriter, r *http.Request) {
 // the menu bar or web app) and answers with the full state.
 func (a *API) handleRefreshAll(w http.ResponseWriter, r *http.Request) {
 	a.Proxy.RefreshUsageAll(r.Context())
+	if a.AntigravityLocal != nil && (a.Proxy == nil || !a.Proxy.HandedBack()) && allowAntigravityLocalQuiet(r) {
+		prefs := a.preferenceSnapshot()
+		if a.antigravityMode(prefs) == antigravity.ModeLocal && prefs.AntigravityLocalEnabled {
+			_, _ = a.AntigravityLocal.SyncIfStale(r.Context(), 30*time.Second)
+		}
+	}
 	a.handleState(w, r)
 }
 

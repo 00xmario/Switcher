@@ -268,8 +268,8 @@ export function antigravityModeHTML(agLocal = {}, oauthCount = 0, logo = '', hos
           <strong>Safe local (<code>agy</code>)</strong>
           <span class="ag-mode-pill is-safe">Recommended · Zero OAuth</span>
         </span>
-        <span class="ag-mode-copy">Reads quota passively from <code>agy</code>’s built-in <code>statusLine</code> hook. Switcher never signs in to Google, stores Google tokens, or polls Google’s servers.</span>
-        <span class="ag-mode-tradeoff"><b>Tradeoff:</b> shows only the single account signed in to <code>agy</code> ${where} (updates while <code>agy</code> runs; caches the last reading otherwise). No multi-account switching.</span>
+        <span class="ag-mode-copy">Reads quota via <code>agy</code>’s built-in <code>statusLine</code> hook and refreshes automatically every few minutes using the official <code>agy</code> CLI. Switcher never signs in to Google, stores Google tokens, or calls Google’s servers directly.</span>
+        <span class="ag-mode-tradeoff"><b>Tradeoff:</b> shows only the single account signed in to <code>agy</code> ${where}. Works even if you only use T3 Code or Antigravity IDE; no multi-account switching.</span>
       </button>
       <button type="button" class="ag-mode-option is-oauth" role="radio" aria-checked="${mode === 'oauth'}" data-ag-mode="oauth">
         <span class="ag-mode-head">
