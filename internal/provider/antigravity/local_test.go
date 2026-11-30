@@ -345,17 +345,16 @@ func TestLocalManagerSyncIfStaleSingleFlightAndBackoff(t *testing.T) {
 	if !m.Syncing() {
 		t.Fatal("expected Syncing() == true while runner is active")
 	}
-	done2 := make(chan bool, 1)
-	go func() {
-		u, err := m.SyncNow(context.Background())
-		if err != nil {
-			t.Errorf("sync 2 error: %v", err)
-		}
-		done2 <- u
-	}()
+	// Acquire a second caller synchronously before releasing the first flight
+	// so the test does not depend on OS goroutine scheduling order.
+	f2, started2, cooldownErr := m.acquireSyncFlight()
+	if started2 || cooldownErr != nil || f2 == nil {
+		t.Fatalf("expected second caller to attach to active flight, got started=%v err=%v flight=%v", started2, cooldownErr, f2)
+	}
 	close(release)
-	if !<-done1 || !<-done2 {
-		t.Fatal("expected both coalesced callers to observe updated=true")
+	<-f2.done
+	if !<-done1 || !f2.updated || f2.err != nil {
+		t.Fatalf("expected both coalesced callers to observe updated=true (f2.updated=%v f2.err=%v)", f2.updated, f2.err)
 	}
 	if calls != 1 {
 		t.Fatalf("expected 1 single-flight call, got %d", calls)
