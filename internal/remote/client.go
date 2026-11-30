@@ -1077,6 +1077,14 @@ var forwardedPaths = []string{"/api/accounts/", "/api/usage/refresh", "/api/prov
 	// The accounts' quota history is the host's: it holds the accounts.
 	"/api/insights/limits"}
 
+var antigravityLocalMethods = map[string]string{
+	"/api/antigravity/local":         http.MethodGet,
+	"/api/antigravity/local/enable":  http.MethodPost,
+	"/api/antigravity/local/disable": http.MethodPost,
+	"/api/antigravity/local/dismiss": http.MethodPost,
+	"/api/antigravity/local/mode":    http.MethodPost,
+}
+
 func forwarded(path string) bool {
 	for _, prefix := range forwardedPaths {
 		if path == prefix || strings.HasPrefix(path, prefix) {
@@ -1115,6 +1123,12 @@ func (c *Client) Middleware(local LocalState, next http.Handler) http.Handler {
 			c.serveAddKey(w, r)
 		case strings.HasPrefix(r.URL.Path, "/api/login"):
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		case antigravityLocalMethods[r.URL.Path] != "":
+			if r.Method != antigravityLocalMethods[r.URL.Path] {
+				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+				return
+			}
+			c.serveAntigravityLocal(w, r)
 		case forwarded(r.URL.Path):
 			if strings.HasPrefix(r.URL.Path, "/v0/management/") && !c.localManagementKey(r) {
 				writeError(w, http.StatusUnauthorized, "management key required")
@@ -1410,7 +1424,149 @@ func sanitizeHostState(state map[string]any) {
 		}
 	}
 	state["active"] = selected
+	sanitizeAntigravityLocalMap(state, "antigravity_local")
+	if rawCount, has := state["antigravity_oauth_count"]; has {
+		if n, ok := rawCount.(float64); ok && n >= 0 && n == float64(int64(n)) && n <= 10000 {
+			state["antigravity_oauth_count"] = int(n)
+		} else {
+			delete(state, "antigravity_oauth_count")
+		}
+	}
 	delete(state, "claude_code")
+}
+
+func sanitizeAntigravityLocalMap(parent map[string]any, key string) {
+	rawAG, has := parent[key]
+	if !has {
+		return
+	}
+	ag, ok := rawAG.(map[string]any)
+	if !ok {
+		delete(parent, key)
+		return
+	}
+	clean := map[string]any{"mode": "local"}
+	if m, _ := ag["mode"].(string); m == "oauth" {
+		clean["mode"] = "oauth"
+	}
+	for _, bk := range []string{"enabled", "agy_installed", "hook_installed", "existing_statusline", "has_quota"} {
+		if v, ok := ag[bk].(bool); ok {
+			clean[bk] = v
+		}
+	}
+	for _, sk := range []string{"detected_email", "dismissed_email"} {
+		if v, ok := ag[sk].(string); ok {
+			clean[sk] = truncateRunes(plainLong(v), 254)
+		}
+	}
+	if v, ok := ag["updated_at"].(float64); ok && v >= 0 {
+		clean["updated_at"] = int64(v)
+	}
+	parent[key] = clean
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	n := 0
+	for i := range s {
+		if n == maxRunes {
+			return s[:i]
+		}
+		n++
+	}
+	return s
+}
+
+func isLoopbackRemote(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	addr, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return err == nil && addr.Unmap().IsLoopback()
+}
+
+func (c *Client) serveAntigravityLocal(w http.ResponseWriter, r *http.Request) {
+	if !isLoopbackRemote(r.RemoteAddr) {
+		writeError(w, http.StatusForbidden, "only local requests may view or change Antigravity mode")
+		return
+	}
+	const maxReqBytes = 8 << 10
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxReqBytes+1))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "could not read request body")
+		return
+	}
+	if len(body) > maxReqBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, "https://switcher-host"+r.URL.Path, bytes.NewReader(body))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	if ct := r.Header.Get("Content-Type"); ct != "" {
+		req.Header.Set("Content-Type", ct)
+	}
+	resp, err := c.do(req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "the Switcher host "+c.Status().HostName+" is unreachable")
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 == 3 {
+		writeError(w, http.StatusBadGateway, "the Switcher host "+c.Status().HostName+" answered with a redirect, which Switcher does not follow")
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "could not read host response")
+		return
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		writeError(w, http.StatusConflict, "update "+c.Status().HostName+" to manage Antigravity local mode from paired computers")
+		return
+	}
+	var parsed map[string]any
+	if json.Unmarshal(raw, &parsed) != nil || parsed == nil {
+		if resp.StatusCode >= 400 && resp.StatusCode < 600 {
+			writeError(w, resp.StatusCode, "the Switcher host rejected that request")
+			return
+		}
+		writeError(w, http.StatusBadGateway, "the Switcher host returned an invalid response")
+		return
+	}
+	statusCode := resp.StatusCode
+	if statusCode != http.StatusOK && (statusCode < 400 || statusCode > 599) {
+		statusCode = http.StatusBadGateway
+	}
+	out := map[string]any{}
+	if v, ok := parsed["status"].(string); ok {
+		out["status"] = truncateRunes(plainLong(v), 64)
+	} else if _, ok := parsed["status"].(map[string]any); ok {
+		out["status"] = plainStrings(parsed["status"], 0)
+		sanitizeAntigravityLocalMap(out, "status")
+	}
+	if _, ok := parsed["antigravity_local"].(map[string]any); ok {
+		out["antigravity_local"] = plainStrings(parsed["antigravity_local"], 0)
+		sanitizeAntigravityLocalMap(out, "antigravity_local")
+	}
+	if n, ok := parsed["oauth_accounts"].(float64); ok && n >= 0 && n == float64(int64(n)) && n <= 10000 {
+		out["oauth_accounts"] = int(n)
+	}
+	if v, ok := parsed["existing_statusline"].(bool); ok {
+		out["existing_statusline"] = v
+	}
+	if v, ok := parsed["message"].(string); ok {
+		out["message"] = truncateRunes(plainLong(v), 512)
+	}
+	if v, ok := parsed["error"].(string); ok {
+		out["error"] = truncateRunes(plainLong(v), 512)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(statusCode)
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // plainStrings removes control characters from every string in a decoded

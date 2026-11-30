@@ -42,9 +42,19 @@ type Settings struct {
 	AutoUseReset       bool   `json:"auto_use_reset,omitempty"` // spend a banked reset when an account runs out
 	// AutoSwitchClaude moves Claude Code's login and Claude Desktop
 	// conversations off an account that runs out of usage. nil means on.
-	AutoSwitchClaude *bool  `json:"auto_switch_claude,omitempty"`
-	CSRFToken        string `json:"csrf_token,omitempty"`
-	UpdatedAt        int64  `json:"updated_at,omitempty"`
+	AutoSwitchClaude *bool `json:"auto_switch_claude,omitempty"`
+	// AntigravityMode chooses how Switcher reads Antigravity quota:
+	// "" or "local" reads passively from agy's statusLine (zero Google OAuth);
+	// "oauth" opts in to legacy direct Google OAuth sign-in and polling.
+	AntigravityMode string `json:"antigravity_mode,omitempty"`
+	// AntigravityLocalEnabled records that the user opted in to displaying
+	// local agy quota in Switcher.
+	AntigravityLocalEnabled bool `json:"antigravity_local_enabled,omitempty"`
+	// AntigravityLocalDismissed remembers the detected agy email for which the
+	// user clicked "Not now" so the auto-detect prompt does not keep appearing.
+	AntigravityLocalDismissed string `json:"antigravity_local_dismissed,omitempty"`
+	CSRFToken                 string `json:"csrf_token,omitempty"`
+	UpdatedAt                 int64  `json:"updated_at,omitempty"`
 }
 
 // Store owns settings.json plus the session and device-token files.

@@ -330,7 +330,7 @@ func (h *Handler) state(w http.ResponseWriter, r *http.Request) {
 	kept := make([]map[string]json.RawMessage, 0, len(accounts))
 	for _, account := range accounts {
 		view := map[string]json.RawMessage{}
-		for _, key := range []string{"id", "provider", "email", "plan", "active", "exhausted_until", "last_refresh", "usage",
+		for _, key := range []string{"id", "provider", "source", "email", "plan", "active", "exhausted_until", "last_refresh", "usage",
 			"reset_credits", "last_reset", "supports_banked_resets", "native_switch_available"} {
 			if v, ok := account[key]; ok {
 				view[key] = v

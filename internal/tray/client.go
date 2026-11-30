@@ -67,6 +67,7 @@ type Account struct {
 	Inactive              bool   `json:"inactive"`
 	ID                    string `json:"id"`
 	Provider              string `json:"provider"`
+	Source                string `json:"source,omitempty"`
 	Email                 string `json:"email"`
 	Plan                  string `json:"plan"`
 	Active                bool   `json:"active"`
@@ -101,6 +102,9 @@ type Account struct {
 // Selected is the account the account card marks: Claude Code's login for
 // Claude, the proxy's account otherwise.
 func (a Account) Selected() bool {
+	if a.Source == "local_agy" {
+		return true
+	}
 	if a.AppLoginAvailable {
 		return a.AppLoginActive
 	}

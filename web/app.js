@@ -10,7 +10,7 @@ import { createInsightsPage } from './insights.js';
 import { switcherMark, playMark } from './brand.js';
 import { mergeInstallProgress, installProgressHTML, paintInstallProgress } from './update-progress.js';
 import { createLiveState } from './live-state.js';
-import { SECTIONS, navHTML, sectionHeadHTML, accountLayout, LAYOUTS, layoutChooserHTML, menuPreviewHTML, ladderHTML, bankedResetsRulesHTML, reserveVisualHTML, accountModesVisualHTML, securityHeroHTML } from './settings-visuals.js';
+import { SECTIONS, navHTML, sectionHeadHTML, accountLayout, LAYOUTS, layoutChooserHTML, menuPreviewHTML, ladderHTML, bankedResetsRulesHTML, reserveVisualHTML, accountModesVisualHTML, antigravityModeHTML, securityHeroHTML } from './settings-visuals.js';
 
 // The load page: what is using this computer, or the host. The menu bar's
 // and the tray's load card open it as #load.
@@ -674,6 +674,7 @@ function windowHTML(win, providerID, limit = 0) {
 }
 
 function accountHTML(account) {
+  const localAGY = isLocalAGY(account);
   const isActive = accountIsSelected(account);
   const activationPending = pendingActivations.has(account.id);
   const status = statusOf(account);
@@ -685,13 +686,18 @@ function accountHTML(account) {
   let windows;
   if (account.usage && account.usage.windows && account.usage.windows.length) {
     windows = `<div class="windows">${account.usage.windows.map(w => windowHTML(w, account.provider, account.usage_limit)).join('')}</div>`;
+  } else if (localAGY) {
+    const customHook = data.antigravity_local?.existing_statusline === true;
+    windows = `<div class="unknown">${customHook
+      ? 'Your custom <code>agy</code> statusLine script was kept intact. Pipe its stdin to <code>switcher antigravity-statusline</code> to sync quota here.'
+      : 'Waiting for quota from <code>agy</code>. Open an <code>agy</code> session or run <code>/usage</code> in <code>agy</code> — Switcher updates passively with zero Google OAuth.'}</div>`;
   } else if (account.usage) {
     windows = `<div class="unknown">Usage unavailable right now.</div>`;
   } else {
     windows = '';
   }
   return `
-    <div class="account ${isActive ? 'active' : ''}" data-id="${escapeHTML(account.id)}">
+    <div class="account ${isActive ? 'active' : ''}${localAGY ? ' local-agy-account' : ''}" data-id="${escapeHTML(account.id)}">
       <div class="account-head">
         <div class="who">
           ${accountIdentityHTML(account, isActive)}
@@ -701,13 +707,13 @@ function accountHTML(account) {
             ${limitMetaHTML(account)}${endingMetaHTML(account)}
             ${bankedBadgeHTML(account)}
           </div>
-          <div class="account-health ${escapeHTML(health.condition)}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(healthText(health))}</div>
+          <div class="account-health ${escapeHTML(health.condition)}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(accountHealthText(account, health))}</div>
         </div>
         <div class="actions">
-          ${isActive ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''} ${account.native_switch_available ? 'title="Switch Claude Code’s native login and Switcher’s Claude proxy"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
-          <button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
+          ${isActive || localAGY ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''} ${account.native_switch_available ? 'title="Switch Claude Code’s native login and Switcher’s Claude proxy"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
+          ${localAGY ? '' : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>
-          </button>
+          </button>`}
           <button class="account-menu-trigger" data-account-menu type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHTML(account.email)}" title="More account actions">⋯</button>
         </div>
       </div>
@@ -811,17 +817,22 @@ function compactCreditsHTML(credits) {
 }
 
 function compactAccountHTML(account) {
+  const localAGY = isLocalAGY(account);
   const isActive = accountIsSelected(account);
   const activationPending = pendingActivations.has(account.id);
   const status = statusOf(account);
   const recheckPending = pendingRechecks.has(account.id);
   const health = recheckPending ? { condition: 'checking' } : (account.health || { condition: 'checking' });
-  const plan = PLAN_NAMES[account.plan] || account.plan || 'Unknown';
+  const plan = PLAN_NAMES[account.plan] || account.plan || (localAGY ? 'Local via agy' : 'Unknown');
   const windows = account.usage?.windows?.length
     ? account.usage.windows.map(w => compactWindowHTML(w, account.usage_limit)).join('')
-    : `<p class="compact-unknown">${health.condition === 'checking' ? 'Checking usage…' : health.condition === 'needs_relogin' ? 'Relogin needed to check usage.' : 'Usage unavailable right now.'}</p>`;
+    : localAGY
+      ? `<p class="compact-unknown">${data.antigravity_local?.existing_statusline === true
+          ? 'Custom <code>agy</code> statusLine kept — pipe its stdin to <code>switcher antigravity-statusline</code>.'
+          : 'Waiting for an <code>agy</code> session — open <code>agy</code> or run <code>/usage</code>.'}</p>`
+      : `<p class="compact-unknown">${health.condition === 'checking' ? 'Checking usage…' : health.condition === 'needs_relogin' ? 'Relogin needed to check usage.' : 'Usage unavailable right now.'}</p>`;
   return `
-    <div class="account compact-card ${isActive ? 'active' : ''}" data-id="${escapeHTML(account.id)}">
+    <div class="account compact-card ${isActive ? 'active' : ''}${localAGY ? ' local-agy-account' : ''}" data-id="${escapeHTML(account.id)}">
       <div class="compact-card-head">
         <span class="compact-provider-logo" aria-hidden="true">${LOGOS[account.provider] || ''}</span>
         <div class="who compact-identity">
@@ -834,14 +845,14 @@ function compactAccountHTML(account) {
         ${limitMetaHTML(account)}${endingMetaHTML(account)}
         ${bankedBadgeHTML(account)}
       </div>
-      <div class="account-health ${escapeHTML(health.condition)}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(healthText(health))}</div>
+      <div class="account-health ${escapeHTML(health.condition)}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(accountHealthText(account, health))}</div>
       <div class="compact-windows">${windows}${compactCreditsHTML(account.reset_credits)}</div>
-      <div class="compact-actions">
+      ${localAGY ? '' : `<div class="compact-actions">
         <button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-disabled="${recheckPending}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>Refresh quota
         </button>
         ${isActive ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
-      </div>
+      </div>`}
     </div>`;
 }
 
@@ -854,13 +865,14 @@ function accountInitials(account) {
 
 // mergedAccountHTML is the one-line account row of the merged view.
 function mergedAccountHTML(account) {
+  const localAGY = isLocalAGY(account);
   const isActive = accountIsSelected(account);
   const activationPending = pendingActivations.has(account.id);
   const recheckPending = pendingRechecks.has(account.id);
   const health = recheckPending ? { condition: 'checking' } : (account.health || { condition: 'checking' });
   const plan = PLAN_NAMES[account.plan] || account.plan || '';
   return `
-    <div class="account merged-account ${isActive ? 'active' : ''}" data-id="${escapeHTML(account.id)}">
+    <div class="account merged-account ${isActive ? 'active' : ''}${localAGY ? ' local-agy-account' : ''}" data-id="${escapeHTML(account.id)}">
       <div class="account-head">
         <span class="acct-initials" aria-hidden="true">${escapeHTML(accountInitials(account))}</span>
         <div class="who">
@@ -871,13 +883,13 @@ function mergedAccountHTML(account) {
             ${limitMetaHTML(account)}${endingMetaHTML(account)}
             ${bankedBadgeHTML(account)}
           </div>
-          <div class="account-health ${escapeHTML(health.condition)}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(healthText(health))}</div>
+          <div class="account-health ${escapeHTML(health.condition)}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(accountHealthText(account, health))}</div>
         </div>
         <div class="actions">
-          ${isActive ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
-          <button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
+          ${isActive || localAGY ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
+          ${localAGY ? '' : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>
-          </button>
+          </button>`}
           <button class="account-menu-trigger" data-account-menu type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHTML(account.email)}" title="More account actions">⋯</button>
         </div>
       </div>
@@ -926,11 +938,32 @@ function mergedWindowsHTML(accounts, providerID) {
   return `<div class="merged-windows">${cards.join('')}</div>`;
 }
 
+function isLocalAGY(account) {
+  return account?.source === 'local_agy';
+}
+
+function accountHealthText(account, health) {
+  if (!isLocalAGY(account)) return healthText(health);
+  if (!account.usage?.windows?.length) {
+    return data.antigravity_local?.existing_statusline
+      ? 'Waiting for agy · pipe custom statusLine stdin'
+      : 'Waiting for an agy session';
+  }
+  if (health?.condition === 'usage_stale') {
+    const mins = health.last_usage_success ? Math.max(1, Math.floor((Date.now() / 1000 - health.last_usage_success) / 60)) : 0;
+    if (mins >= 60) return `Last synced via agy · ${Math.floor(mins / 60)}h ago`;
+    return mins > 0 ? `Last synced via agy · ${mins}m ago` : 'Last synced via agy';
+  }
+  return 'Synced locally via agy';
+}
+
 function accountIdentityHTML(account, active) {
   const proxyActive = account.id === data.active?.[account.provider];
   const native = account.native_switch_available === true;
   const badge = (text, cls = '') => `<span class="account-badge ${cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>${text}</span>`;
-  const indicators = account.app_login_available
+  const indicators = isLocalAGY(account)
+    ? badge('Local via agy', 'local-agy-status')
+    : account.app_login_available
     ? (active ? badge('Antigravity signed in', 'active-status') : '')
     : native
     ? `${active ? badge('Claude Code active', 'active-status') : ''}${proxyActive ? badge('Proxy active', 'proxy-status') : ''}`
@@ -950,6 +983,7 @@ function useLabel(account) {
 }
 
 function accountIsSelected(account) {
+  if (isLocalAGY(account)) return true;
   if (account.app_login_available) return account.app_login_active === true;
   return account.native_switch_available ? account.native_active === true : account.id === data.active?.[account.provider];
 }
@@ -973,6 +1007,11 @@ function fableResetMenuHTML(account) {
 }
 
 function accountMenuHTML(account) {
+  if (isLocalAGY(account)) {
+    return `
+    <button type="button" role="menuitem" data-act="ag-local-disable">Disconnect local agy</button>
+    <button type="button" role="menuitem" data-act="ag-settings">Antigravity settings…</button>`;
+  }
   if (account.inactive === true) {
     return `
     <button type="button" role="menuitem" data-act="inactive" data-mode="off" data-account-id="${escapeHTML(account.id)}" title="Switcher checks and uses this account again">Make active</button>
@@ -1111,6 +1150,72 @@ function remoteBannerHTML() {
   return handbackBannerHTML(data.handed_back) + (data.handed_back ? '' : hostBannerHTML(data.remote, data.platform));
 }
 
+function antigravityLocalEmptyHTML(agLocal, oauthCount = 0) {
+  const detected = agLocal?.detected_email || '';
+  const dismissed = agLocal?.dismissed_email || '';
+  const showPrompt = Boolean(detected && dismissed !== detected);
+  const pausedNote = oauthCount > 0
+    ? `<p class="ag-local-paused">${oauthCount} saved Direct OAuth account${oauthCount === 1 ? '' : 's'} paused while Safe local mode is on.</p>`
+    : '';
+  if (showPrompt) {
+    return `
+      <div class="ag-local-prompt" role="region" aria-label="Antigravity CLI detected">
+        <div class="ag-local-prompt-body">
+          <div class="ag-local-prompt-head">
+            <span class="ag-local-badge">Detected locally</span>
+            <strong>Antigravity CLI (<code>agy</code>) is signed in</strong>
+          </div>
+          <p>Found signed-in account <span class="email" tabindex="0">${escapeHTML(detected)}</span>. Show its quota in Switcher using <code>agy</code>’s built-in status line? Zero Google OAuth or cloud polling.</p>
+          ${pausedNote}
+        </div>
+        <div class="ag-local-prompt-actions">
+          <button type="button" class="ag-btn-primary" data-act="ag-local-enable">Show quota</button>
+          <button type="button" class="ag-btn-secondary" data-act="ag-local-dismiss">Not now</button>
+          <button type="button" class="ag-btn-ghost" data-act="ag-settings">Settings</button>
+        </div>
+      </div>`;
+  }
+  if (detected) {
+    return `
+      <div class="ag-local-empty">
+        <div class="ag-local-empty-copy">
+          <strong>Safe local mode is ready</strong>
+          <p><code>agy</code> is signed in as <span class="email" tabindex="0">${escapeHTML(detected)}</span>. Enable local quota anytime without signing in to Google from Switcher.</p>
+          ${pausedNote}
+        </div>
+        <div class="ag-local-prompt-actions">
+          <button type="button" class="ag-btn-primary" data-act="ag-local-enable">Show agy quota</button>
+          <button type="button" class="ag-btn-ghost" data-act="ag-settings">Settings</button>
+        </div>
+      </div>`;
+  }
+  if (agLocal?.agy_installed) {
+    return `
+      <div class="ag-local-empty">
+        <div class="ag-local-empty-copy">
+          <strong>Safe local mode is active</strong>
+          <p>Sign in to <code>agy</code> locally (or connect now) to view Antigravity quota here passively — zero Google OAuth or background polling.</p>
+          ${pausedNote}
+        </div>
+        <div class="ag-local-prompt-actions">
+          <button type="button" class="ag-btn-secondary" data-act="ag-local-enable">Connect local agy</button>
+          <button type="button" class="ag-btn-ghost" data-act="ag-settings">Settings</button>
+        </div>
+      </div>`;
+  }
+  return `
+    <div class="ag-local-empty">
+      <div class="ag-local-empty-copy">
+        <strong>Safe local mode is active</strong>
+        <p>Install and sign in to the Antigravity CLI (<code>agy</code>) to show quota safely with zero Google OAuth, or switch to Direct OAuth in Settings.</p>
+        ${pausedNote}
+      </div>
+      <div class="ag-local-prompt-actions">
+        <button type="button" class="ag-btn-ghost" data-act="ag-settings">Open Settings</button>
+      </div>
+    </div>`;
+}
+
 // Update banner: shown above the provider sections when a release is
 // newer than the running build.
 function updateBannerHTML() {
@@ -1153,6 +1258,22 @@ function render() {
     const all = byProvider.get(providerID) || [];
     const accounts = all.filter(a => a.inactive !== true);
     const inactive = all.filter(a => a.inactive === true);
+    const agLocal = providerID === 'antigravity'
+      ? (data.antigravity_local || (data.remote?.role === 'client' || all.some(a => !isLocalAGY(a)) ? { mode: 'oauth' } : { mode: 'local' }))
+      : null;
+    const agIsLocal = Boolean(agLocal && agLocal.mode !== 'oauth');
+    const agOAuthCount = Number(data.antigravity_oauth_count) || 0;
+    const providerAction = agIsLocal
+      ? `<span class="provider-mode-pill" title="Safe local mode — reads quota passively from agy's statusLine with zero Google OAuth">Safe local</span>`
+      : `${providerID === 'antigravity' ? `<span class="provider-mode-pill is-warn" title="Direct OAuth mode — polls Google directly (carries Google ToS risk)">Direct OAuth</span>` : ''}<button class="add-provider" data-add="${escapeHTML(providerID)}">Add account</button>`;
+    const providerNote = providerID !== 'antigravity'
+      ? ''
+      : agIsLocal
+        ? `<p class="provider-note">Safe local mode: reads quota passively from <code>agy</code>’s built-in statusLine. Switcher never signs in to Google or polls Google’s servers. <button type="button" class="inline-link" data-act="ag-settings">Change mode in Settings</button></p>`
+        : `<p class="provider-note">Direct OAuth mode: Switcher polls Google for Antigravity quota and, only when you click <b>Use in Antigravity</b>, signs <code>agy</code> and the Antigravity app in. Because this uses an unofficial OAuth client, Google’s ToS risk applies. <button type="button" class="inline-link" data-act="ag-settings">Switch to Safe local in Settings</button></p>`;
+    const emptyBody = agIsLocal
+      ? antigravityLocalEmptyHTML(agLocal, agOAuthCount)
+      : `<div class="unknown">${inactive.length ? 'No active accounts.' : 'No accounts yet.'}</div>`;
     html += `
       <section class="provider ${compact ? 'compact-provider' : ''}" data-provider="${escapeHTML(providerID)}" id="provider-${escapeHTML(providerID)}">
         <div class="provider-head" draggable="true">
@@ -1163,15 +1284,15 @@ function render() {
           <h2>${escapeHTML(PROVIDER_NAMES[providerID] || providerID)}</h2>
           ${providerID === 'claude' ? claudeSessionSync.html() : ''}
           <span class="count">${accounts.length}</span>
-          <button class="add-provider" data-add="${escapeHTML(providerID)}">Add account</button>
+          ${providerAction}
           <span class="provider-tools">
             <button data-menu="${escapeHTML(providerID)}" title="Provider options">⋯</button>
           </span>
         </div>
-        ${providerID === 'antigravity' ? `<p class="provider-note">Switcher shows Antigravity's quota and, only when you click <b>Use in Antigravity</b>, signs agy and the Antigravity app in to that account. It never sends Antigravity requests through itself or switches it on its own: Google suspends accounts it sees used through other tools or rotated automatically.</p>` : ''}
+        ${providerNote}
         ${merge && accounts.length > 1 ? `<div class="account-list merged-list">${accounts.map(mergedAccountHTML).join('')}</div>${mergedWindowsHTML(accounts, providerID)}` : `
         <div class="account-list ${compact && accounts.length ? 'compact-grid' : ''}">
-          ${accounts.length ? accounts.map(compact ? compactAccountHTML : accountHTML).join('') : `<div class="unknown">${inactive.length ? 'No active accounts.' : 'No accounts yet.'}</div>`}
+          ${accounts.length ? accounts.map(compact ? compactAccountHTML : accountHTML).join('') : emptyBody}
         </div>`}
         ${inactiveListHTML(inactive)}
       </section>`;
@@ -1205,7 +1326,10 @@ function render() {
     card?.querySelector('[data-account-menu]')?.focus({ preventScroll: true });
   }
   if (activeAccountMenu) positionAccountMenu(activeAccountMenu.menu, activeAccountMenu.anchor);
-  if (typeof settingsPage !== 'undefined') settingsPage.desktopRelay?.update();
+  if (typeof settingsPage !== 'undefined') {
+    settingsPage.desktopRelay?.update();
+    if (!settingsPage.hidden) refreshAntigravitySettingsCard();
+  }
 }
 
 /* ---------- usage ---------- */
@@ -1213,6 +1337,7 @@ function render() {
 let usageTimer = null;
 async function refreshAllUsage() {
   for (const account of data.accounts) {
+    if (isLocalAGY(account)) continue;
     try { await api(`/api/accounts/${encodeURIComponent(account.id)}/refresh`, { method: 'POST' }); } catch { /* keep old data */ }
   }
   await refreshState();
@@ -1411,6 +1536,44 @@ providersEl.addEventListener('click', async (event) => {
 async function runAccountAction(button) {
   if (authState.locked) return;
   if (button.disabled || button.getAttribute('aria-disabled') === 'true') return;
+  const act = button.dataset.act;
+  if (act === 'ag-settings') {
+    closeAccountMenu();
+    settingsSection = 'switching';
+    setPage('settings');
+    return;
+  }
+  if (act === 'ag-local-enable' || act === 'ag-local-disable' || act === 'ag-local-dismiss') {
+    if (agSettingsBusy) return;
+    agSettingsBusy = true;
+    button.disabled = true;
+    try {
+      const endpoint = act === 'ag-local-enable'
+        ? '/api/antigravity/local/enable'
+        : act === 'ag-local-disable'
+          ? '/api/antigravity/local/disable'
+          : '/api/antigravity/local/dismiss';
+      const res = await api(endpoint, { method: 'POST' });
+      stateEpoch++;
+      closeAccountMenu();
+      if (res?.antigravity_local) data = { ...data, antigravity_local: res.antigravity_local };
+      if (act === 'ag-local-enable') {
+        toast(res?.message || 'Antigravity local quota enabled — open agy or run /usage to sync');
+      } else if (act === 'ag-local-disable') {
+        toast('Disconnected local agy quota');
+      } else {
+        toast('Dismissed — you can enable local agy anytime in Settings');
+      }
+      await refreshState();
+      if (typeof settingsPage !== 'undefined' && !settingsPage.hidden) refreshAntigravitySettingsCard();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      agSettingsBusy = false;
+      button.disabled = false;
+    }
+    return;
+  }
   const id = button.dataset.accountId || button.closest('.account')?.dataset.id;
   if (!id) return;
   try {
@@ -2911,6 +3074,89 @@ async function refreshSkillCard(request) {
   bindSkillCard(fresh);
 }
 
+let agSettingsBusy = false;
+
+function refreshAntigravitySettingsCard() {
+  if (agSettingsBusy || typeof settingsPage === 'undefined' || settingsPage.hidden) return;
+  const body = settingsPage.querySelector('#antigravity-mode-body');
+  if (!body || !data.antigravity_local) return;
+  const hostName = data.remote?.role === 'client' ? (data.remote.host || 'the host computer') : '';
+  const next = antigravityModeHTML(data.antigravity_local, Number(data.antigravity_oauth_count) || 0, LOGOS.antigravity || '', hostName);
+  if (body.dataset.agRendered === next) return;
+  body.innerHTML = next;
+  body.dataset.agRendered = next;
+}
+
+function bindAntigravitySettingsCard(body) {
+  if (!body || body.dataset.agBound) return;
+  body.dataset.agBound = '1';
+  body.dataset.agRendered = body.innerHTML;
+  body.addEventListener('click', async event => {
+    if (agSettingsBusy) return;
+    const option = event.target.closest('[data-ag-mode]');
+    if (option) {
+      if (option.disabled || option.getAttribute('aria-checked') === 'true') return;
+      const nextMode = option.dataset.agMode;
+      agSettingsBusy = true;
+      const buttons = [...body.querySelectorAll('button')];
+      buttons.forEach(b => { b.disabled = true; });
+      try {
+        if (nextMode === 'oauth') {
+          const yes = await confirmDialog({
+            title: 'Switch Antigravity to Direct OAuth?',
+            message: 'Direct OAuth signs in through Antigravity’s OAuth client and polls Google’s quota endpoint in the background. Because unofficial OAuth clients and background polling violate Google’s ToS, this carries a risk of Google suspending your Antigravity account. You can switch back to Safe local mode anytime.',
+            confirmLabel: 'Use Direct OAuth',
+            cancelLabel: 'Stay on Safe local',
+            danger: true,
+            initialFocus: 'cancel',
+          });
+          if (!yes) return;
+        }
+        const res = await api('/api/antigravity/local/mode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: nextMode }),
+        });
+        stateEpoch++;
+        if (res?.antigravity_local) data = { ...data, antigravity_local: res.antigravity_local };
+        toast(nextMode === 'oauth' ? 'Antigravity switched to Direct OAuth mode' : 'Antigravity switched to Safe local mode (zero OAuth)');
+        await refreshState();
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        agSettingsBusy = false;
+        if (body.isConnected) {
+          buttons.forEach(b => { if (b.isConnected) b.disabled = false; });
+          refreshAntigravitySettingsCard();
+        }
+      }
+      return;
+    }
+    const toggle = event.target.closest('[data-ag-local-toggle]');
+    if (toggle && !toggle.disabled) {
+      const enable = toggle.dataset.agLocalToggle === 'on';
+      agSettingsBusy = true;
+      const buttons = [...body.querySelectorAll('button')];
+      buttons.forEach(b => { b.disabled = true; });
+      try {
+        const res = await api(enable ? '/api/antigravity/local/enable' : '/api/antigravity/local/disable', { method: 'POST' });
+        stateEpoch++;
+        if (res?.antigravity_local) data = { ...data, antigravity_local: res.antigravity_local };
+        toast(enable ? (res?.message || 'Antigravity local quota enabled — open agy or run /usage to sync') : 'Disconnected local agy quota');
+        await refreshState();
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        agSettingsBusy = false;
+        if (body.isConnected) {
+          buttons.forEach(b => { if (b.isConnected) b.disabled = false; });
+          refreshAntigravitySettingsCard();
+        }
+      }
+    }
+  });
+}
+
 async function renderSettings() {
   if (authState.locked || settingsPage.hidden) return;
   const request = ++settingsRenderGeneration;
@@ -3005,7 +3251,16 @@ async function renderSettings() {
         </div>
         ${code.message ? `<p class="settings-sub">${escapeHTML(code.message)}</p>` : ''}
         <p class="set-foot">Switcher keeps Claude Code’s tokens in sync and backs up its config in <code>~/.switcher/claude-native/</code>. To recover a revoked login, run <code>/login</code> in Claude Code and import it. Avoid <code>/logout</code> when switching; it can revoke the old token.</p>
-      </div>` : ''}`,
+      </div>` : ''}
+      <div class="settings-card" id="antigravity-mode-card">
+        <div class="set-card-head"><h3>Antigravity</h3><p class="settings-sub">Choose how Switcher reads Antigravity quota${data.remote?.role === 'client' && data.remote.host ? ` on ${escapeHTML(data.remote.host)}` : ''}. Safe local mode is the default so Switcher never touches Google OAuth on your behalf.</p></div>
+        <div id="antigravity-mode-body">${antigravityModeHTML(
+          data.antigravity_local || (data.remote?.role === 'client' ? { mode: 'oauth' } : { mode: status.antigravity_mode || 'local' }),
+          Number(data.antigravity_oauth_count) || 0,
+          LOGOS.antigravity || '',
+          data.remote?.role === 'client' ? (data.remote.host || 'the host computer') : '',
+        )}</div>
+      </div>`,
     desktop: `<div class="set-module desktop-relay-card" id="desktop-relay-settings" aria-label="Claude Desktop account switching"></div>`,
     sharing: `<div class="set-module remote-card" id="remote-settings" aria-label="Share between Macs"></div>`,
     phone: `<div class="set-module" id="phone-settings" aria-label="Phone access"></div>`,
@@ -3248,6 +3503,8 @@ async function renderSettings() {
     setPage('accounts');
     globalThis.scrollTo?.({ top: 0, behavior: 'instant' });
   }));
+
+  bindAntigravitySettingsCard(settingsPage.querySelector('#antigravity-mode-body'));
 
   const resetNotifications = settingsPage.querySelector('#reset-notifications');
   resetNotifications?.addEventListener('change', async () => {

@@ -96,7 +96,7 @@ assert.ok(formatStart >= 0 && formatEnd > formatStart && limitStart >= 0 && wind
 const hover = vm.createContext({
   PROVIDER_NAMES: { fake: 'Fake' }, PROVIDER_BAR_COLORS: { fake: '#000' },
   fmtRemaining: seconds => seconds > Date.now() / 1000 ? '1h' : null,
-  escapeHTML: s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;'),
+  escapeHTML: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
   Date, Intl, Number, Math,
 });
 vm.runInContext(source.slice(formatStart, formatEnd) + '\n' + source.slice(limitStart, windowEnd) +
@@ -132,7 +132,7 @@ const accountContext = vm.createContext({
 });
 vm.runInContext(source.slice(formatStart, formatEnd) + '\n' + source.slice(limitStart, windowStart) +
   source.slice(windowEnd, source.indexOf('\n// Update banner:', windowEnd)) +
-  '\nthis.accountHTML = accountHTML; this.accountMenuHTML = accountMenuHTML; this.mergedWindowsHTML = mergedWindowsHTML; this.accountInitials = accountInitials;', accountContext);
+  '\nthis.accountHTML = accountHTML; this.accountMenuHTML = accountMenuHTML; this.mergedWindowsHTML = mergedWindowsHTML; this.accountInitials = accountInitials; this.antigravityLocalEmptyHTML = antigravityLocalEmptyHTML;', accountContext);
 const withoutCredit = accountContext.accountHTML({ id: 'active-id', provider: 'codex',
   email: 'active@example.com', plan: 'pro', health: { condition: 'usage_current' } });
 const withCredit = accountContext.accountHTML({ id: 'banked-id', provider: 'codex',
@@ -546,4 +546,39 @@ console.log('State ordering and fast Recheck reconciliation: OK');
   settingsCtx.showSettingsSection('general');
   assert.equal(scrollCalls.length, 1);
   assert.equal(scrollCalls[0].top, 0);
+}
+
+// Safe local Antigravity card, menu, and auto-detect prompt rendering.
+{
+  const localCard = accountContext.accountHTML({
+    id: 'antigravity-local',
+    provider: 'antigravity',
+    source: 'local_agy',
+    email: 'agy-user@example.com',
+    plan: 'google_ai_pro',
+    active: true,
+    health: { condition: 'usage_current' },
+    usage: { available: true, windows: [{ label: 'Gemini 5-hour', used_percent: 20 }] },
+  });
+  assert.match(localCard, /local-agy-status[\s\S]*Local via agy/);
+  assert.match(localCard, /Synced locally via agy/);
+  assert.doesNotMatch(localCard, /data-act="recheck"|data-act="activate"/, 'local agy card must never offer OAuth recheck or activate');
+
+  const localMenu = accountContext.accountMenuHTML({ id: 'antigravity-local', provider: 'antigravity', source: 'local_agy' });
+  assert.match(localMenu, /data-act="ag-local-disable"[\s\S]*Disconnect local agy/);
+  assert.match(localMenu, /data-act="ag-settings"[\s\S]*Antigravity settings/);
+  assert.doesNotMatch(localMenu, /data-act="relogin"|data-act="delete"|data-act="inactive"|data-act="usage-limit"/);
+
+  const prompt = accountContext.antigravityLocalEmptyHTML({ detected_email: 'user@example.com', agy_installed: true }, 2);
+  assert.match(prompt, /class="ag-local-prompt"/);
+  assert.match(prompt, /data-act="ag-local-enable"[^>]*>Show quota</);
+  assert.match(prompt, /data-act="ag-local-dismiss"[^>]*>Not now</);
+  assert.match(prompt, /2 saved Direct OAuth accounts paused/);
+
+  const dismissed = accountContext.antigravityLocalEmptyHTML({ detected_email: 'user@example.com', dismissed_email: 'user@example.com', agy_installed: true }, 0);
+  assert.doesNotMatch(dismissed, /class="ag-local-prompt"/);
+  assert.match(dismissed, /class="ag-local-empty"[\s\S]*Show agy quota/);
+
+  const xss = accountContext.antigravityLocalEmptyHTML({ detected_email: '<img src=x onerror=alert(1)>' }, 0);
+  assert.doesNotMatch(xss, /<img/);
 }

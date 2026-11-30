@@ -17,6 +17,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -45,9 +46,12 @@ const (
 	// versions below 2.23.0, so keep it current.
 	clientVersion    = "2.34.0"
 	clientChangelist = "1026637980"
-	userAgent        = "antigravity/hub/" + clientVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=" + clientChangelist + ")"
-	onboardUserAgent = userAgent + " google-api-nodejs-client/10.3.0"
 	apiClient        = "gl-node/22.21.1"
+)
+
+var (
+	userAgent        = "antigravity/hub/" + clientVersion + " (aidev_client; os_type=" + runtime.GOOS + "; arch=" + runtime.GOARCH + "; cl=" + clientChangelist + ")"
+	onboardUserAgent = userAgent + " google-api-nodejs-client/10.3.0"
 )
 
 // redirectURI is derived from CallbackPort so the port registered with

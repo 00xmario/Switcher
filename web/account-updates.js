@@ -28,6 +28,15 @@ export function patchProviderList(container, html) {
       if (sync) head.querySelector('.claude-sync-control')?.replaceWith(sync);
       oldHead.replaceWith(head);
     }
+    const note = section.querySelector('.provider-note');
+    const oldNote = old.querySelector('.provider-note');
+    if (note && oldNote) {
+      if (oldNote.innerHTML !== note.innerHTML) oldNote.innerHTML = note.innerHTML;
+    } else if (note) {
+      old.querySelector('.provider-head').after(note);
+    } else {
+      oldNote?.remove();
+    }
     const list = old.querySelector('.account-list');
     const nextList = section.querySelector('.account-list');
     list.className = nextList.className;

@@ -165,6 +165,12 @@ func main() {
 		}
 		os.Exit(runTray(*port))
 
+	case args[0] == "antigravity-statusline":
+		// Invoked by agy's documented statusLine hook: parse the JSON payload
+		// from stdin, save a sanitized local quota snapshot, print nothing so
+		// agy's default status line stays clean, and always exit 0.
+		_, _ = antigravity.IngestStatusLine(os.Stdin, config.Dir(), time.Now())
+
 	case args[0] == "version":
 		fmt.Println("switcher " + version)
 	case args[0] == "licenses":
@@ -337,12 +343,13 @@ func run(port, desktopRelayPort int) {
 	if err := claudeProvider.ConfigureNative(st, config.Dir()); err != nil {
 		log.Printf("native Claude switching unavailable: %v", err)
 	}
+	antigravityProvider := antigravity.New()
 	registered := []provider.Provider{
 		codex.New(),
 		claudeProvider,
 		grok.New(),
 		opencode.New(),
-		antigravity.New(),
+		antigravityProvider,
 		gemini.New(),
 		copilot.New(),
 	}
@@ -386,6 +393,11 @@ func run(port, desktopRelayPort int) {
 	// Claude Code's login and Claude Desktop conversations move off an
 	// account that runs out of usage, unless the user turned that off.
 	proxyManager.SetClaudeAutoSwitch(settingsStore.AutoSwitchClaude)
+	// In safe local Antigravity mode (the default), Switcher never refreshes
+	// Google OAuth tokens or polls Google's cloud endpoints for Antigravity.
+	proxyManager.SetSkipProviderUsage(func(providerID string) bool {
+		return providerID == "antigravity" && antigravity.NormalizeMode(settingsStore.Load().AntigravityMode) != antigravity.ModeOAuth
+	})
 	// Once Claude Code's requests go through the Desktop relay, a switch
 	// leaves its login alone, and with it its Remote Control sessions.
 	proxyManager.SetClaudeCodeRouted(cachedFor(time.Second, claudeCodeRouted(5*time.Second, func() desktoprelay.SetupStatus {
@@ -424,6 +436,9 @@ func run(port, desktopRelayPort int) {
 	// the first account of a provider automatically becomes active.
 	var onLoginSaved func()
 	logins := login.New(func(a *store.Account, reloginTarget string) error {
+		if a.Provider == "antigravity" && antigravity.NormalizeMode(settingsStore.Load().AntigravityMode) != antigravity.ModeOAuth {
+			return errors.New("Antigravity is in Safe local mode; switch to Direct OAuth in Settings to save an OAuth account")
+		}
 		var err error
 		if reloginTarget != "" {
 			err = proxyManager.ReplaceReloginAccount(a, reloginTarget)
@@ -499,11 +514,12 @@ func run(port, desktopRelayPort int) {
 		DesktopSessionMetadata: metadataIndex,
 		ManagementKey:          managementKey, Version: version, Updater: updater, Awake: keepAwake, Load: sysload.New(), Home: home, ClaudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), Usage: usageService,
 		Settings: settingsStore, Port: port, RemoteClient: remoteClient, Handback: handBack,
-		Autostart:    autostart.New(executablePath()),
-		UsageDevices: usage.OpenDeviceStore(filepath.Join(config.Dir(), "usage-devices")),
-		Quota:        quotaLog,
-		CodexHistory: usage.OpenCodexHistory(filepath.Join(config.Dir(), "codex-history.json")),
-		MachineName:  remote.MachineName(),
+		AntigravityLocal: antigravity.NewLocalManager(config.Dir(), home, executablePath(), antigravityProvider.AppLogin),
+		Autostart:        autostart.New(executablePath()),
+		UsageDevices:     usage.OpenDeviceStore(filepath.Join(config.Dir(), "usage-devices")),
+		Quota:            quotaLog,
+		CodexHistory:     usage.OpenCodexHistory(filepath.Join(config.Dir(), "codex-history.json")),
+		MachineName:      remote.MachineName(),
 		// The tray's Quit Switcher: stop as on SIGTERM, which also tells
 		// the login service not to restart it.
 		Quit: func() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) },

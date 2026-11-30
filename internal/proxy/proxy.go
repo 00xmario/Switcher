@@ -53,6 +53,7 @@ var errNoAccount = errors.New("no usable account is active; add one in the Switc
 var (
 	ErrReloginIdentityMismatch  = errors.New("signed in to a different account")
 	ErrReloginTargetUnavailable = errors.New("relogin account no longer exists")
+	ErrProviderUsagePaused      = errors.New("provider OAuth is paused in Safe local mode")
 )
 
 // Health is a coarse usage and credential status. Timestamps are Unix seconds.
@@ -153,6 +154,24 @@ type Manager struct {
 	// quotaLog records the accounts' quota over time for Insights: usage
 	// readings, limits refused and switches. Nil records nothing.
 	quotaLog *quota.Recorder
+	// skipProviderUsage, when set, pauses all cloud token refreshes and usage
+	// checks for a provider (for example, Antigravity while in safe local mode).
+	skipProviderUsage func(string) bool
+}
+
+// SetSkipProviderUsage registers a predicate that pauses cloud refreshes and
+// usage checks for a provider. Safe to call during startup.
+func (m *Manager) SetSkipProviderUsage(fn func(string) bool) {
+	m.mu.Lock()
+	m.skipProviderUsage = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) skipsProviderUsage(providerID string) bool {
+	m.mu.Lock()
+	fn := m.skipProviderUsage
+	m.mu.Unlock()
+	return fn != nil && fn(providerID)
 }
 
 // New loads persisted state and returns the proxy manager. registration is
@@ -659,6 +678,12 @@ func (m *Manager) QueueRecheck(id string) error {
 		m.mu.Unlock()
 		return fmt.Errorf("unknown provider %q", account.Provider)
 	}
+	skipFn := m.skipProviderUsage
+	m.mu.Unlock()
+	if skipFn != nil && skipFn(account.Provider) {
+		return ErrProviderUsagePaused
+	}
+	m.mu.Lock()
 	h := m.healthLocked(id)
 	if h.queued {
 		m.mu.Unlock()
@@ -701,6 +726,9 @@ func (m *Manager) RefreshUsageAll(ctx context.Context) {
 	jobs := []job{}
 	for _, account := range accounts {
 		if _, ok := m.providers[account.Provider]; ok {
+			if m.skipsProviderUsage(account.Provider) {
+				continue
+			}
 			m.mu.Lock()
 			if !m.inactiveLocked(account.ID) {
 				jobs = append(jobs, job{id: account.ID, gen: m.generation[account.ID]})
@@ -755,6 +783,9 @@ func (m *Manager) refreshAccount(ctx context.Context, id string, gen uint64, for
 	}
 	a, err := m.store.Get(id)
 	if err != nil {
+		return provider.Usage{}
+	}
+	if m.skipsProviderUsage(a.Provider) {
 		return provider.Usage{}
 	}
 	prov, ok := m.providers[a.Provider]

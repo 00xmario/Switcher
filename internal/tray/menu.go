@@ -34,8 +34,9 @@ var providerNames = map[string]string{"claude": "Claude", "codex": "Codex", "gro
 
 var planNames = map[string]string{"claude_max_5x": "Max", "claude_max_20x": "Ultra", "claude_max": "Max", "claude_pro": "Pro",
 	"max": "Max", "pro": "Pro 20x", "prolite": "Pro 5x", "plus": "Plus", "go": "Go", "free": "Free",
-	"team": "Team", "business": "Business", "enterprise": "Enterprise", "edu": "Edu", "copilot_pro": "Pro",
-	"copilot_pro_plus": "Pro+", "copilot_business": "Business", "copilot_enterprise": "Enterprise", "copilot_free": "Free"}
+	"team": "Team", "business": "Business", "enterprise": "Enterprise", "edu": "Edu",
+	"google_ai_pro": "AI Pro", "google_ai_ultra": "AI Ultra",
+	"copilot_pro": "Pro", "copilot_pro_plus": "Pro+", "copilot_business": "Business", "copilot_enterprise": "Enterprise", "copilot_free": "Free"}
 
 // awakePresets are the keep-awake choices, in minutes; 0 means until off.
 var awakePresets = []struct {
@@ -207,12 +208,21 @@ func accountItems(a Account, handedBack, bars bool, now time.Time) []Item {
 	if a.ResetCredits != nil && a.ResetCredits.Count > 0 {
 		title += fmt.Sprintf(" · ⚡ %d banked", a.ResetCredits.Count)
 	}
+	if a.Source == "local_agy" {
+		title += " · Local via agy"
+	}
 	tooltip := "Use this account"
 	if a.NativeSwitchAvailable {
 		tooltip = "Use this account in Claude Code and for Claude"
 	}
-	items := []Item{{Action: "activate:" + a.ID, Title: title, Tooltip: tooltip,
-		Checkable: true, Checked: a.Selected(), Disabled: handedBack}}
+	var head Item
+	if a.Source == "local_agy" {
+		head = Item{Title: title, Tooltip: "Read-only local quota synced from agy", Disabled: true}
+	} else {
+		head = Item{Action: "activate:" + a.ID, Title: title, Tooltip: tooltip,
+			Checkable: true, Checked: a.Selected(), Disabled: handedBack}
+	}
+	items := []Item{head}
 	note := func(text string) { items = append(items, Item{Title: detail + text, Disabled: true}) }
 
 	unix := float64(now.Unix())

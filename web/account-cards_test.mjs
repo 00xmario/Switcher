@@ -76,3 +76,15 @@ test('an end date shows as a note with the days to go; a paid-through day withou
   assert.equal(endingNote({ paid_through: at - 60 }, at), '');
   assert.match(accountHTML({ ...claude, end_date: '2026-11-29', ending: true }, at), /Ends Nov 29/);
 });
+
+test('local_agy card renders as read-only without switch or limit controls', () => {
+  const local = {
+    id: 'antigravity-local', provider: 'antigravity', source: 'local_agy',
+    email: 'agy@example.com', plan: 'google_ai_pro', active: true,
+    usage: { windows: [{ label: 'Gemini weekly', used_percent: 30, resets_at: now + 3600 }] },
+  };
+  const html = accountHTML(local, now, { limits: true, selected: () => false });
+  assert.match(html, /class="account is-active"/);
+  assert.match(html, /Local via agy/);
+  assert.doesNotMatch(html, /data-use=|data-limit=/);
+});

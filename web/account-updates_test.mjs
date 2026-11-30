@@ -155,4 +155,19 @@ const classes = claudeSec.children.map(c => c.className);
 assert.deepEqual(classes, ['provider-head', 'account-list', 'merged-windows', 'inactive-list'],
   'inactive dock must follow merged-windows in merged layout');
 
+// Provider note updates live without a page reload (e.g. Antigravity mode toggle).
+{
+  const sec1 = buildSection({ activeIds: [], inactiveIds: [] });
+  sec1.querySelector('.provider-head').after(new StubNode('p', { class: 'provider-note', _text: 'Safe local mode' }));
+  nextTemplateTree = [sec1];
+  patchProviderList(container, 'note-1');
+  assert.equal(container.querySelector('.provider-note')?.textContent, 'Safe local mode');
+
+  const sec2 = buildSection({ activeIds: [], inactiveIds: [] });
+  sec2.querySelector('.provider-head').after(new StubNode('p', { class: 'provider-note', _text: 'Direct OAuth mode' }));
+  nextTemplateTree = [sec2];
+  patchProviderList(container, 'note-2');
+  assert.equal(container.querySelector('.provider-note')?.textContent, 'Direct OAuth mode');
+}
+
 console.log('Banked-reset event detection, quota levels, live inactive patching, and replay prevention: OK');

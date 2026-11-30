@@ -36,12 +36,17 @@ func (m *Manager) prepareAccount(ctx context.Context, id string, rejected *strin
 	// the account Claude Code is logged into: if Claude Code rotated it, the
 	// 401 path below adopts Claude Code's token without a new grant. Expiry, a
 	// rejected token or a pending recovery take the slow path.
-	if a, err := m.store.Get(id); rejected == nil && err == nil && a.Token.AccessToken != "" && !a.ClaudeCodeRefreshPending {
-		if prov, ok := m.providers[a.Provider]; ok && !prov.IsExpired(a) {
-			m.mu.Lock()
-			epoch := m.requestEpochLocked(a.Provider, id)
-			m.mu.Unlock()
-			return a, epoch, nil
+	if a, err := m.store.Get(id); err == nil {
+		if m.skipsProviderUsage(a.Provider) {
+			return store.Account{}, requestEpoch{}, ErrProviderUsagePaused
+		}
+		if rejected == nil && a.Token.AccessToken != "" && !a.ClaudeCodeRefreshPending {
+			if prov, ok := m.providers[a.Provider]; ok && !prov.IsExpired(a) {
+				m.mu.Lock()
+				epoch := m.requestEpochLocked(a.Provider, id)
+				m.mu.Unlock()
+				return a, epoch, nil
+			}
 		}
 	}
 	lock := m.refreshLock(id)
@@ -68,6 +73,9 @@ func (m *Manager) prepareAccountLocked(ctx context.Context, id string, rejected 
 	}
 	if m.Inactive(id) {
 		return a, requestEpoch{}, ErrInactive
+	}
+	if m.skipsProviderUsage(a.Provider) {
+		return a, requestEpoch{}, ErrProviderUsagePaused
 	}
 	prov, ok := m.providers[a.Provider]
 	if !ok {

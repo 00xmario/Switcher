@@ -27,7 +27,7 @@ export const ICONS = {
 // tone tints each section's header glow and hero; group heads the nav.
 export const SECTIONS = [
   { id: 'general', group: 'Accounts', title: 'General', sub: 'Theme, account layout, startup and the menu bar.', tile: 'slate', icon: 'sliders', tone: '#8d97a8' },
-  { id: 'switching', group: 'Accounts', title: 'Switching', sub: 'Automatic failover, banked resets, usage reserves and Claude Code.', tile: 'brand', icon: 'mark', tone: '#43dc8d' },
+  { id: 'switching', group: 'Accounts', title: 'Switching', sub: 'Automatic failover, banked resets, usage reserves, Claude Code and Antigravity.', tile: 'brand', icon: 'mark', tone: '#43dc8d' },
   { id: 'desktop', group: 'Connect', title: 'Claude Desktop', sub: 'An account per Desktop conversation.', tile: 'clay', icon: 'desktop', tone: '#e8916f' },
   { id: 'sharing', group: 'Connect', title: 'Share between Macs', sub: 'One Mac keeps the accounts; your other Macs use them.', tile: 'blue', icon: 'macs', tone: '#55a0ff' },
   { id: 'phone', group: 'Connect', title: 'Phone', sub: 'Usage, switching and banked resets in your pocket.', tile: 'teal', icon: 'phone', tone: '#34c9a6' },
@@ -203,6 +203,87 @@ export function accountModesVisualHTML() {
       <p>Pause an account from its <b>⋯</b> menu to keep it saved without polling it, switching to it, or showing it in the menu bar. Click <b>Make active</b> anytime.</p>
     </div>
   </div>`;
+}
+
+const escHTML = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// antigravityModeHTML explains Safe local (agy statusLine) vs Direct OAuth
+// clearly, lets the user switch between them, and shows the local agy hook
+// status.
+export function antigravityModeHTML(agLocal = {}, oauthCount = 0, logo = '', hostName = '') {
+  const mode = agLocal?.mode === 'oauth' ? 'oauth' : 'local';
+  const safeOAuthCount = Math.max(0, Math.trunc(Number(oauthCount) || 0));
+  const where = hostName ? `on ${escHTML(hostName)}` : 'on this machine';
+  const enabled = agLocal?.enabled === true;
+  const detected = agLocal?.detected_email || '';
+  const hookInstalled = agLocal?.hook_installed === true;
+  const customHook = agLocal?.existing_statusline === true;
+  const lastSync = Number(agLocal?.updated_at) || 0;
+  let syncText = '';
+  if (lastSync > 0) {
+    const mins = Math.max(0, Math.floor((Date.now() / 1000 - lastSync) / 60));
+    syncText = mins < 1 ? 'Synced just now' : mins < 60 ? `Synced ${mins}m ago` : `Synced ${Math.floor(mins / 60)}h ago`;
+  }
+  const hookLabel = hookInstalled
+    ? 'statusLine hook connected'
+    : customHook
+      ? 'Custom statusLine kept intact'
+      : enabled
+        ? 'Waiting for agy statusLine'
+        : 'Not connected';
+  const hookOK = hookInstalled || (enabled && lastSync > 0);
+  const statusDetail = mode === 'local'
+    ? `<div class="ag-status-box ${hookOK ? 'is-ok' : ''}">
+        <div class="ag-status-info">
+          <span class="ag-status-logo" aria-hidden="true">${logo || ICONS.shield}</span>
+          <div>
+            <strong>${detected ? `<span class="set-email" tabindex="0" title="Hover to show">${escHTML(detected)}</span>` : agLocal?.agy_installed ? `Antigravity CLI (agy) installed ${where}` : `Antigravity CLI (agy) not detected ${where}`}</strong>
+            <span class="dim">${escHTML(hookLabel)}${syncText ? ` · ${escHTML(syncText)}` : ''}</span>
+          </div>
+        </div>
+        <div class="ag-status-actions">
+          <button type="button" class="${enabled ? 'ag-btn-secondary' : 'ag-btn-primary'}" data-ag-local-toggle="${enabled ? 'off' : 'on'}">${enabled ? 'Disconnect' : 'Enable local agy'}</button>
+        </div>
+      </div>`
+    : `<div class="ag-status-box is-warn">
+        <div class="ag-status-info">
+          <span class="ag-status-logo" aria-hidden="true">${logo || ICONS.key}</span>
+          <div>
+            <strong>Direct OAuth active</strong>
+            <span class="dim">${safeOAuthCount > 0 ? `${safeOAuthCount} saved Antigravity account${safeOAuthCount === 1 ? '' : 's'}` : 'No Antigravity OAuth accounts added yet'} · polls Google directly</span>
+          </div>
+        </div>
+      </div>`;
+  const pausedNote = mode === 'local' && safeOAuthCount > 0
+    ? `<p class="set-foot">${safeOAuthCount} saved Direct OAuth account${safeOAuthCount === 1 ? ' is' : 's are'} paused (zero Google token refreshes or polling). Switch to Direct OAuth anytime if you want to use ${safeOAuthCount === 1 ? 'it' : 'them'} again.</p>`
+    : '';
+  const customNote = mode === 'local' && customHook
+    ? `<p class="set-foot">Your existing <code>agy</code> <code>statusLine</code> command ${where} was preserved. To feed Switcher from it, pipe its stdin into <code>switcher antigravity-statusline</code>.</p>`
+    : '';
+  return `
+    <div class="ag-mode-grid" role="radiogroup" aria-label="Antigravity quota mode">
+      <button type="button" class="ag-mode-option is-safe" role="radio" aria-checked="${mode === 'local'}" data-ag-mode="local">
+        <span class="ag-mode-head">
+          <span class="ag-mode-icon">${ICONS.shield}</span>
+          <strong>Safe local (<code>agy</code>)</strong>
+          <span class="ag-mode-pill is-safe">Recommended · Zero OAuth</span>
+        </span>
+        <span class="ag-mode-copy">Reads quota passively from <code>agy</code>’s built-in <code>statusLine</code> hook. Switcher never signs in to Google, stores Google tokens, or polls Google’s servers.</span>
+        <span class="ag-mode-tradeoff"><b>Tradeoff:</b> shows only the single account signed in to <code>agy</code> ${where} (updates while <code>agy</code> runs; caches the last reading otherwise). No multi-account switching.</span>
+      </button>
+      <button type="button" class="ag-mode-option is-oauth" role="radio" aria-checked="${mode === 'oauth'}" data-ag-mode="oauth">
+        <span class="ag-mode-head">
+          <span class="ag-mode-icon">${ICONS.key}</span>
+          <strong>Direct OAuth (legacy)</strong>
+          <span class="ag-mode-pill is-warn">ToS risk · Multi-account</span>
+        </span>
+        <span class="ag-mode-copy">Signs in with Antigravity’s OAuth client and polls Google’s quota endpoint in the background so you can track multiple accounts and click <b>Use in Antigravity</b>.</span>
+        <span class="ag-mode-tradeoff"><b>Risk:</b> unofficial OAuth clients and background polling violate Google’s ToS and have triggered account bans. Opt in only if you accept that risk.</span>
+      </button>
+    </div>
+    ${statusDetail}
+    ${customNote}
+    ${pausedNote}`;
 }
 
 // securityHeroHTML summarizes who can reach this Switcher. Browsers on

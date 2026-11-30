@@ -93,6 +93,7 @@ func bankedResetText(_ credits: ResetCredits?) -> String? {
 struct Account: Codable, Equatable {
     let id: String
     let provider: String
+    var source: String? = nil
     let email: String
     let plan: String?
     let active: Bool
@@ -108,7 +109,8 @@ struct Account: Codable, Equatable {
     // whether it reached it (Switcher then moves to another account).
     var usage_limit: Int? = nil
     var at_limit: Bool? = nil
-    var selected: Bool { native_switch_available == true ? native_active == true : active }
+    var isLocalAGY: Bool { source == "local_agy" }
+    var selected: Bool { isLocalAGY ? true : (native_switch_available == true ? native_active == true : active) }
 }
 
 // Usage limits: the windows a limit watches and the shares the menu offers,
@@ -119,7 +121,8 @@ let limitChoices = [0, 10, 20, 30, 50]
 // limitOffered: an account with a weekly or monthly window, or a limit
 // already, can keep a share.
 func limitOffered(_ account: Account) -> Bool {
-    (account.usage_limit ?? 0) > 0 || (account.usage?.windows ?? []).contains { limitWindowLabels.contains($0.label) }
+    guard !account.isLocalAGY else { return false }
+    return (account.usage_limit ?? 0) > 0 || (account.usage?.windows ?? []).contains { limitWindowLabels.contains($0.label) }
 }
 
 // The chips for an account: the usual shares, and one set elsewhere (the
@@ -530,6 +533,7 @@ let providerNames = ["codex": "Codex", "claude": "Claude", "grok": "Grok", "open
 let planNames = ["claude_max_5x": "Max", "claude_max_20x": "Ultra", "claude_max": "Max", "claude_pro": "Pro",
     "max": "Max", "pro": "Pro 20x", "prolite": "Pro 5x", "plus": "Plus", "go": "Go", "free": "Free",
     "team": "Team", "business": "Business", "enterprise": "Enterprise", "edu": "Edu",
+    "google_ai_pro": "AI Pro", "google_ai_ultra": "AI Ultra",
     "copilot_pro": "Pro", "copilot_pro_plus": "Pro+", "copilot_business": "Business", "copilot_enterprise": "Enterprise",
     "copilot_free": "Free"]
 
@@ -2425,8 +2429,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             }
 
             let row = ClickableRow(frame: NSRect(x: 0, y: y + strip, width: contentWidth, height: rowH))
-            row.onClicked = { [weak self] in
-                self?.activateAccount(account)
+            if !account.isLocalAGY {
+                row.onClicked = { [weak self] in
+                    self?.activateAccount(account)
+                }
             }
 
             // Email + plan. Plans sit in one column per card: the email

@@ -145,16 +145,17 @@ function shortDay(day, now) {
 // button that switches to it; a banked reset stays its own button.
 export function accountHTML(a, now = Date.now() / 1000, view = phoneView) {
   const { place, selected, bars, limits } = { ...phoneView, ...view };
+  const localAGY = a.source === 'local_agy';
   const windows = a.usage?.windows || [];
   const credits = a.reset_credits?.count || 0;
   const kinds = a.reset_credits?.kinds || [];
   const out = a.exhausted_until > now;
-  const active = Boolean(selected(a));
+  const active = localAGY || Boolean(selected(a));
   const plan = PLANS[a.plan] || a.plan || '';
   const title = `<span class="title">
       <span class="email">${esc(a.email || a.id)}</span>${plan ? `<span class="plan">· ${esc(plan)}</span>` : ''}
       ${credits > 0 ? `<span class="banked"${kinds.length ? ` title="${esc(kinds.map(k => `${k.count} × ${k.kind}`).join(', '))}"` : ''}>⚡ ${credits} banked</span>` : ''}
-      ${active ? `<span class="check" title="In use">${CHECK}<span class="sr">In use</span></span>` : '<span class="use">Use</span>'}
+      ${localAGY ? '<span class="plan">· Local via agy</span>' : active ? `<span class="check" title="In use">${CHECK}<span class="sr">In use</span></span>` : '<span class="use">Use</span>'}
     </span>`;
   // The menu bar's badges: cached usage stays on screen when checks fail, so
   // say when the login no longer refreshes or the numbers are old.
@@ -171,7 +172,7 @@ export function accountHTML(a, now = Date.now() / 1000, view = phoneView) {
   ].join('');
   const usage = windows.length
     ? `<span class="lines${bars ? '' : ' no-bars'}">${windows.map(w => windowHTML(w, now, a.usage_limit)).join('')}</span>`
-    : '<span class="note">No usage reported yet</span>';
+    : `<span class="note">${localAGY ? 'Waiting for an agy session — open agy or run /usage' : 'No usage reported yet'}</span>`;
   const body = `${title}${notes}${usage}`;
   const main = active
     ? `<div class="row-main">${body}</div>`
@@ -183,7 +184,7 @@ export function accountHTML(a, now = Date.now() / 1000, view = phoneView) {
       ? kinds.map(k => `<button type="button" class="button${out && !k.unusable ? ' accent' : ''}" data-reset="${esc(a.id)}" data-credit="${esc(k.next_id)}" data-kind="${esc(k.kind)}" data-count="${k.count}"${k.unusable ? ` title="${esc(k.unusable)}"` : ''}>Use ${esc(lowerFirst(k.kind))} · ${k.count}</button>`)
       : [credits > 0 && a.reset_credits?.next_id
         ? `<button type="button" class="button${out ? ' accent' : ''}" data-reset="${esc(a.id)}">Use banked reset</button>` : '']),
-    limits ? limitPickHTML(a) : '',
+    limits && !localAGY ? limitPickHTML(a) : '',
   ].join('');
   const reset = actions ? `<div class="row-actions">${actions}</div>` : '';
   return `<article class="account${active ? ' is-active' : ''}${out ? ' is-out' : ''}" data-account="${esc(a.id)}">${main}${reset}</article>`;
