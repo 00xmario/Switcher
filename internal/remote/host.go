@@ -438,13 +438,22 @@ var remotePaths = []string{"/remote/", "/api/accounts/", "/api/usage/refresh", "
 // every computer shows the same combined usage; and the accounts' quota
 // history, for its Insights page: the accounts' names and shares used over
 // time, which /api/state shows it already; and the Codex accounts' daily
-// token totals from OpenAI, numbers per day with no account named.
+// token totals from OpenAI, numbers per day with no account named; and
+// starting a sign-in or adding an API-key account, so a paired computer can
+// add or relogin accounts kept on this host (never importing this host's own
+// local CLI keychain login).
 var remoteExactPaths = []string{"/api/state", "/api/state/changes", "/api/update", "/api/update/check", "/api/system",
-	"/api/system/apps", "/api/agent-skill", "/api/tokens/device", "/api/tokens/ledgers", "/api/insights/limits", "/api/insights/codex-days"}
+	"/api/system/apps", "/api/agent-skill", "/api/tokens/device", "/api/tokens/ledgers", "/api/insights/limits", "/api/insights/codex-days",
+	"/api/login", "/api/accounts"}
 
 func allowedRemotePath(path string) bool {
 	if slices.Contains(remoteExactPaths, path) {
 		return true
+	}
+	// A paired computer polls a sign-in it started (/api/login/{state}),
+	// never this host's local keychain importer (/api/login/import).
+	if rest, ok := strings.CutPrefix(path, "/api/login/"); ok {
+		return validLoginState(rest)
 	}
 	for _, prefix := range remotePaths {
 		if path == prefix || strings.HasPrefix(path, prefix) {
@@ -452,6 +461,22 @@ func allowedRemotePath(path string) bool {
 		}
 	}
 	return false
+}
+
+// validLoginState reports whether s is a single non-empty path segment that
+// can identify an in-flight login without path traversal or hitting the
+// host-only /api/login/import route.
+func validLoginState(s string) bool {
+	if s == "" || len(s) > 512 || s == "." || s == ".." || s == "import" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c <= 0x20 || c >= 0x7f || c == '/' || c == '\\' || c == '?' || c == '#' || c == '%' {
+			return false
+		}
+	}
+	return true
 }
 
 type deviceKey struct{}

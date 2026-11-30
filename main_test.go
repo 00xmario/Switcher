@@ -711,6 +711,36 @@ func TestCallbackAnswersJSONToTheCommandLine(t *testing.T) {
 	}
 }
 
+type stubRemoteCompleter struct {
+	connected bool
+	provider  string
+	state     string
+	code      string
+	retState  string
+	retErr    error
+}
+
+func (s *stubRemoteCompleter) Connected() bool { return s.connected }
+func (s *stubRemoteCompleter) CompleteLogin(_ context.Context, provider, state, code string) (string, error) {
+	s.provider, s.state, s.code = provider, state, code
+	return s.retState, s.retErr
+}
+
+func TestCallbackForwardsToPairedHostWhenConnected(t *testing.T) {
+	rc := &stubRemoteCompleter{connected: true, retState: "host-state-1"}
+	handler := callbackHandlerWith(login.New(nil), rc, "claude")
+	r := httptest.NewRequest("GET", "/callback?code=secret-code", nil)
+	r.Header.Set("Accept", "application/json")
+	w := httptest.NewRecorder()
+	handler(w, r)
+	if rc.provider != "claude" || rc.state != "" || rc.code != "secret-code" {
+		t.Fatalf("forwarded = (%q, %q, %q)", rc.provider, rc.state, rc.code)
+	}
+	if !strings.Contains(w.Body.String(), `"ok":true`) || !strings.Contains(w.Body.String(), `"host-state-1"`) {
+		t.Fatalf("unexpected response: %s", w.Body.String())
+	}
+}
+
 // A web page must not reach the sign-in callback in the background: neither
 // under another name for this computer, nor as an image, frame or fetch.
 func TestCallbackGuardKeepsWebPagesOut(t *testing.T) {

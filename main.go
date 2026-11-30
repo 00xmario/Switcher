@@ -422,6 +422,7 @@ func run(port, desktopRelayPort int) {
 	}
 	// Successful logins persist immediately from the callback goroutine;
 	// the first account of a provider automatically becomes active.
+	var onLoginSaved func()
 	logins := login.New(func(a *store.Account, reloginTarget string) error {
 		var err error
 		if reloginTarget != "" {
@@ -433,9 +434,12 @@ func run(port, desktopRelayPort int) {
 			return err
 		}
 		if proxyManager.ActiveID(a.Provider) == "" {
-			return proxyManager.Activate(a.ID)
+			err = proxyManager.Activate(a.ID)
 		}
-		return nil
+		if onLoginSaved != nil {
+			onLoginSaved()
+		}
+		return err
 	})
 	mgmtAPI := &mgmtapi.API{Store: st, Proxy: proxyManager, Logins: logins, ManagementKey: managementKey}
 
@@ -504,6 +508,7 @@ func run(port, desktopRelayPort int) {
 		// the login service not to restart it.
 		Quit: func() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) },
 	}
+	onLoginSaved = api.StateChanged
 	// The paired computers' latest usage, kept in memory only, is written
 	// before an update or a change of listeners replaces this process.
 	reexec.BeforeExec(api.UsageDevices.Flush)
@@ -539,7 +544,7 @@ func run(port, desktopRelayPort int) {
 	// flow, so every path is served on every listener.
 	callbackMux := http.NewServeMux()
 	for _, path := range []string{"/auth/callback", "/callback", "/oauth-callback", "/oauth2callback"} {
-		callbackMux.HandleFunc("GET "+path, callbackHandler(logins, unnamedCallbacks[path]))
+		callbackMux.HandleFunc("GET "+path, callbackHandlerWith(logins, remoteClient, unnamedCallbacks[path]))
 	}
 	callbacks := &callbackListeners{handler: callbackMux, held: map[string]bool{}}
 	for _, port := range callbackPorts {
@@ -550,6 +555,7 @@ func run(port, desktopRelayPort int) {
 	// A sign-in in the browser starts only while Switcher itself answers
 	// where the provider sends the browser back to.
 	api.CallbackReady = callbacks.readyFor
+	remoteClient.CallbackReady = callbacks.readyFor
 
 	mux := http.NewServeMux()
 	api.Register(mux)
@@ -903,6 +909,15 @@ var unnamedCallbacks = map[string]string{"/auth/callback": "codex", "/callback":
 // tiny result page. provider is the one whose unnamed callbacks come back
 // here, if any.
 func callbackHandler(logins *login.Manager, provider string) http.HandlerFunc {
+	return callbackHandlerWith(logins, nil, provider)
+}
+
+type remoteLoginCompleter interface {
+	Connected() bool
+	CompleteLogin(ctx context.Context, provider, state, code string) (string, error)
+}
+
+func callbackHandlerWith(logins *login.Manager, remoteClient remoteLoginCompleter, provider string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		code := r.URL.Query().Get("code")
 		state := r.URL.Query().Get("state")
@@ -913,7 +928,9 @@ func callbackHandler(logins *login.Manager, provider string) http.HandlerFunc {
 		// Such a callback is no proof it is the provider's: a wrong code in
 		// it fails this page alone, and the sign-in waits for the real one.
 		var err error
-		if state == "" {
+		if remoteClient != nil && remoteClient.Connected() {
+			state, err = remoteClient.CompleteLogin(r.Context(), provider, state, code)
+		} else if state == "" {
 			state, err = logins.CompleteUnnamedFor(r.Context(), provider, code)
 		} else {
 			err = logins.Complete(r.Context(), state, code)

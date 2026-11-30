@@ -156,6 +156,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/cli-setup/codex/remove-legacy", a.handleCLISetupRemoveLegacy)
 	mux.HandleFunc("POST /api/cli-setup/codex/test", a.handleCodexRouteTest)
 	mux.HandleFunc("POST /api/login", a.handleLoginStart)
+	mux.HandleFunc("POST /remote/login/callback", a.changing(a.handleRemoteLoginCallback))
+	mux.HandleFunc("POST /remote/login/discard", a.handleRemoteLoginDiscard)
 	a.registerAuthRoutes(mux)
 	a.registerDesktopRelayRoutes(mux)
 	mux.HandleFunc("POST /api/login/import", a.changing(a.handleLoginImport))
@@ -1276,26 +1278,122 @@ func (a *API) handleLoginStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown provider"})
 		return
 	}
-	handle, err := a.Logins.Start(r.Context(), prov, body.ReloginOf)
+	if body.ReloginOf != "" && !validID(body.ReloginOf) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid relogin account id"})
+		return
+	}
+	owner, paired := remote.PairedDeviceID(r)
+	handle, err := a.Logins.StartFor(r.Context(), owner, prov, body.ReloginOf)
 	if errors.Is(err, provider.ErrUnsupported) {
 		// Providers without a browser callback (grok) use the device
 		// authorization grant instead: also a web login, just with a code.
-		handle, err = a.Logins.StartDevice(context.WithoutCancel(r.Context()), prov, body.ReloginOf)
+		handle, err = a.Logins.StartDeviceFor(context.WithoutCancel(r.Context()), owner, prov, body.ReloginOf)
+	}
+	if errors.Is(err, login.ErrTooManyPending) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": err.Error()})
+		return
 	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start login"})
 		return
 	}
-	// The browser comes back to a port on this computer. If another program
-	// holds it, that program, not Switcher, would be handed the sign-in.
-	if handle.URL != "" && a.CallbackReady != nil {
+	// The browser comes back to a port on the computer that started the login.
+	// A paired client checks its own callback port before opening the browser.
+	if !paired && handle.URL != "" && a.CallbackReady != nil {
 		if err := a.CallbackReady(handle.URL); err != nil {
-			a.Logins.Discard(handle.State)
+			a.Logins.DiscardFor(owner, handle.State)
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
 		}
 	}
 	writeJSON(w, http.StatusOK, handle)
+}
+
+// handleRemoteLoginCallback completes a browser OAuth flow whose callback
+// landed on a paired client. Only authenticated paired devices may call it,
+// and only for sign-ins that same device started.
+func (a *API) handleRemoteLoginCallback(w http.ResponseWriter, r *http.Request) {
+	owner, paired := remote.PairedDeviceID(r)
+	if !paired {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "paired device required"})
+		return
+	}
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		http.Error(w, "expected application/json body", http.StatusUnsupportedMediaType)
+		return
+	}
+	var body struct {
+		Provider string `json:"provider"`
+		State    string `json:"state"`
+		Code     string `json:"code"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	switch body.Provider {
+	case "", "codex", "claude", "none":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown callback provider"})
+		return
+	}
+	if len(body.State) > 512 || len(body.Code) > 4096 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "callback parameters too large"})
+		return
+	}
+	state := body.State
+	var err error
+	if state == "" {
+		state, err = a.Logins.CompleteUnnamedForOwner(r.Context(), owner, body.Provider, body.Code)
+	} else {
+		err = a.Logins.CompleteFor(r.Context(), owner, state, body.Code)
+	}
+	answer := map[string]any{"ok": err == nil}
+	// Never return a resolved unnamed state on error (for Claude, state is the
+	// PKCE verifier). Only return state on success or when the caller named it.
+	if err == nil || body.State != "" {
+		answer["state"] = state
+	}
+	if err != nil {
+		switch {
+		case errors.Is(err, login.ErrUnknown):
+			answer["error"] = login.ErrUnknown.Error()
+		case errors.Is(err, login.ErrNoCode):
+			answer["error"] = login.ErrNoCode.Error()
+		case errors.Is(err, proxy.ErrReloginIdentityMismatch):
+			answer["error"] = "Signed in to a different account. Use the selected account to relogin."
+		case errors.Is(err, proxy.ErrReloginTargetUnavailable):
+			answer["error"] = "The selected account no longer exists."
+		default:
+			answer["error"] = "login did not complete"
+		}
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// handleRemoteLoginDiscard drops a pending login that a paired client could
+// not serve locally (for example, because its callback port was busy).
+func (a *API) handleRemoteLoginDiscard(w http.ResponseWriter, r *http.Request) {
+	owner, paired := remote.PairedDeviceID(r)
+	if !paired {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "paired device required"})
+		return
+	}
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		http.Error(w, "expected application/json body", http.StatusUnsupportedMediaType)
+		return
+	}
+	var body struct {
+		State string `json:"state"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	if body.State != "" {
+		a.Logins.DiscardFor(owner, body.State)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleAddKey registers an API-key account (e.g. OpenCode).
@@ -1334,7 +1432,8 @@ func (a *API) handleAddKey(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) handleLoginPoll(w http.ResponseWriter, r *http.Request) {
 	state := r.PathValue("state")
-	account, err, finished := a.Logins.Outcome(state, time.Second)
+	owner, _ := remote.PairedDeviceID(r)
+	account, err, finished := a.Logins.OutcomeFor(owner, state, time.Second)
 	if !finished {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "pending"})
 		return

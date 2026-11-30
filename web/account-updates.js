@@ -61,6 +61,42 @@ export function patchProviderList(container, html) {
     } else {
       oldMerged?.remove();
     }
+    // Inactive accounts sit in their own dock under the active list.
+    // Patching it here makes making an account inactive (or active again)
+    // appear right away while preserving its open/closed state across polls.
+    const inactive = section.querySelector('.inactive-list');
+    const oldInactive = old.querySelector('.inactive-list');
+    if (inactive && oldInactive) {
+      const count = inactive.querySelector('.inactive-count');
+      const oldCount = oldInactive.querySelector('.inactive-count');
+      if (count && oldCount && oldCount.textContent !== count.textContent) oldCount.textContent = count.textContent;
+      const items = oldInactive.querySelector('.inactive-items');
+      const nextItems = inactive.querySelector('.inactive-items');
+      if (items && nextItems) {
+        const current = new Map([...items.querySelectorAll('.account')].map(node => [node.dataset.id, node]));
+        const nextCards = [...nextItems.querySelectorAll('.account')];
+        nextCards.forEach((card, position) => {
+          const previous = current.get(card.dataset.id);
+          current.delete(card.dataset.id);
+          let node = previous;
+          if (!previous || rendered.get(previous) !== card.outerHTML) {
+            remember(card);
+            if (previous?.querySelector('.email.revealed')) card.querySelector('.email')?.classList.add('revealed');
+            if (previous) previous.replaceWith(card);
+            node = card;
+          }
+          place(items, node, position);
+        });
+        for (const node of current.values()) node.remove();
+      } else if (oldInactive.innerHTML !== inactive.innerHTML) {
+        oldInactive.innerHTML = inactive.innerHTML;
+      }
+    } else if (inactive) {
+      for (const node of inactive.querySelectorAll('.account')) remember(node);
+      (old.querySelector('.merged-windows') || list).after(inactive);
+    } else {
+      oldInactive?.remove();
+    }
     place(container, old, index);
   });
   for (const node of existing.values()) node.remove();

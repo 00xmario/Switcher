@@ -121,8 +121,12 @@ is at the other end when pairing without a code.
   keeps that login and its Remote Control sessions (see
   [Claude Desktop](desktop-relay-usage.md)). If the host's Claude Code cannot
   switch (for example while its Keychain is locked), the account still switches
-  and the client says why Claude Code did not follow. Accounts are added and
-  signed in again on the host.
+  and the client says why Claude Code did not follow. You can also add or
+  relogin accounts from a paired client's dashboard (or with `switcher login`
+  and `switcher add-key`): the host starts the sign-in, your browser finishes
+  it on the client, and the client hands the callback to the host so all
+  tokens stay on the host. Removing accounts and importing a local CLI keychain
+  login stay on the host.
 - A switch shows everywhere at once. The host's dashboard and menu bar show a
   switch made on a client right away, also while the menu is open, and a
   client shows one made on the host, on another client or by automatic
@@ -226,11 +230,15 @@ not take updates from its clients yet: update it on the host once.
   checks the host the same way and pins the certificate of that very
   connection. Ten attempts per device and per address in ten minutes.
 - Only paired Macs are served, with their own revocable token, and only for
-  account views and actions, waiting for the accounts to change, provider
-  proxies, the hub, Claude inference, updating the host, its load reading,
-  installing or removing its skill for AI agents (always the host's own
-  release's text) and dropping their own pairing, which a client does when it disconnects or switches to another
-  host. The wait answers only an opaque tag and whether the accounts changed.
+  account views and actions, adding or relogining accounts (never importing
+  the host's local CLI keychain login or removing accounts), waiting for the
+  accounts to change, provider proxies, the hub, Claude inference, updating
+  the host, its load reading, installing or removing its skill for AI agents
+  (always the host's own release's text) and dropping their own pairing,
+  which a client does when it disconnects or switches to another host. The
+  client validates any OAuth or device-verification URL the host returns
+  against the known provider domains before opening it. The wait answers only
+  an opaque tag and whether the accounts changed.
   An update installs only the newest official release,
   checked against its published SHA-256 (and its signature on a Mac), and a
   host never waits on a password prompt for it. Tokens are never sent to

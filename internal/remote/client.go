@@ -86,6 +86,9 @@ type Client struct {
 	// skill is the host's skill as last read, for the settings page.
 	skill skillCache
 	usage usageCache
+	// CallbackReady checks that this computer's own OAuth callback port is
+	// held by Switcher before a remote browser sign-in is offered to the user.
+	CallbackReady func(signInURL string) error
 }
 
 // UseTailnet reaches tailnet addresses through the Tailscale add-on.
@@ -1102,8 +1105,16 @@ func (c *Client) Middleware(local LocalState, next http.Handler) http.Handler {
 		switch {
 		case r.URL.Path == "/api/state" && r.Method == http.MethodGet:
 			c.serveState(w, r, local)
-		case strings.HasPrefix(r.URL.Path, "/api/login") || r.URL.Path == "/api/accounts" && r.Method == http.MethodPost:
-			writeError(w, http.StatusConflict, "accounts are added and signed in on "+c.Status().HostName)
+		case r.URL.Path == "/api/login/import":
+			writeError(w, http.StatusConflict, "importing a CLI login stays on "+c.Status().HostName)
+		case r.URL.Path == "/api/login" && r.Method == http.MethodPost:
+			c.serveLoginStart(w, r)
+		case strings.HasPrefix(r.URL.Path, "/api/login/") && r.Method == http.MethodGet:
+			c.serveLoginPoll(w, r, strings.TrimPrefix(r.URL.Path, "/api/login/"))
+		case r.URL.Path == "/api/accounts" && r.Method == http.MethodPost:
+			c.serveAddKey(w, r)
+		case strings.HasPrefix(r.URL.Path, "/api/login"):
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		case forwarded(r.URL.Path):
 			if strings.HasPrefix(r.URL.Path, "/v0/management/") && !c.localManagementKey(r) {
 				writeError(w, http.StatusUnauthorized, "management key required")
@@ -1373,15 +1384,7 @@ func sanitizeHostState(state map[string]any) {
 	accounts, _ := state["accounts"].([]any)
 	kept := make([]any, 0, len(accounts))
 	for _, a := range accounts {
-		if account, ok := a.(map[string]any); ok && validID(account["id"]) && validID(account["provider"]) {
-			delete(account, "native_switch_available")
-			delete(account, "native_active")
-			// The host's Antigravity sign-in is the host's: this Mac's own
-			// agy and app are not signed in from there.
-			delete(account, "app_login_available")
-			delete(account, "app_login_active")
-			sanitizeLimit(account)
-			sanitizeEnding(account)
+		if account, ok := a.(map[string]any); ok && sanitizeHostAccount(account) {
 			kept = append(kept, account)
 		}
 	}

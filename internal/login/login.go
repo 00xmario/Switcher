@@ -25,6 +25,18 @@ const (
 	resultTTL = 15 * time.Minute
 	// pollWait is how long a single UI poll may block.
 	pollWait = time.Second
+	// maxPendingHost bounds concurrent host-started logins.
+	maxPendingHost = 16
+	// maxPendingPerDevice bounds concurrent logins started by one paired device.
+	maxPendingPerDevice = 4
+	// maxPendingPaired bounds total concurrent logins across all paired devices
+	// so paired devices can never starve the host or exhaust memory/goroutines.
+	maxPendingPaired = 16
+	// Result pool bounds partitioned by owner so a churning paired device
+	// cannot evict the host's or another device's completed login outcome.
+	maxResultsHost      = 64
+	maxResultsPerDevice = 16
+	maxResultsPaired    = 64
 )
 
 // Handle identifies one started login attempt.
@@ -39,14 +51,20 @@ type Handle struct {
 // ErrUnknown is returned for unknown or expired logins.
 var ErrUnknown = errors.New("unknown or expired login attempt")
 
+// ErrTooManyPending is returned when too many logins are already in flight.
+var ErrTooManyPending = errors.New("too many sign-ins already in progress; finish or wait for one first")
+
 type pending struct {
+	owner         string // "" for the host itself, or the paired device ID
 	provider      provider.Provider
 	reloginTarget string
 	kind          string
 	pkce          bool // the code exchange proves this attempt, see LoginInfo.PKCE
 	completing    bool
-	finished      bool          // its outcome is recorded; done is closed
-	tries         chan struct{} // turns for unnamed callbacks' exchanges
+	persisting    bool               // true once a device flow enters persist; DiscardFor refuses
+	finished      bool               // its outcome is recorded or discarded; done is closed
+	cancel        context.CancelFunc // cancels a device-flow poller on Discard
+	tries         chan struct{}      // turns for unnamed callbacks' exchanges
 	// exchanging holds, per code, the exchange of that code under way:
 	// the same code delivered twice is exchanged once, as a provider may
 	// revoke what a code gave when it is used again.
@@ -68,6 +86,7 @@ const unnamedTries = 4
 // result is the terminal outcome of one login flow, kept briefly so the UI
 // can observe it even if it polls after the callback already landed.
 type result struct {
+	owner   string
 	account store.Account
 	err     error
 	at      time.Time
@@ -92,43 +111,60 @@ func New(persist func(*store.Account, string) error) *Manager {
 	}
 }
 
-// Start begins a browser (PKCE) login for the given provider.
+// Start begins a browser (PKCE) login for the host itself.
 func (m *Manager) Start(ctx context.Context, prov provider.Provider, reloginTarget string) (Handle, error) {
+	return m.StartFor(ctx, "", prov, reloginTarget)
+}
+
+// StartFor begins a browser (PKCE) login scoped to owner ("" for the host,
+// or a paired device's unique pairing ID). Each owner's sign-ins are isolated
+// from every other device's.
+func (m *Manager) StartFor(ctx context.Context, owner string, prov provider.Provider, reloginTarget string) (Handle, error) {
+	if m.atCapacity(owner, prov.ID()) {
+		return Handle{}, ErrTooManyPending
+	}
 	info, err := prov.LoginStart(ctx)
 	if err != nil {
 		return Handle{}, fmt.Errorf("start login: %w", err)
 	}
-	// Only one browser sign-in per provider whose callback names none can
-	// finish: a new one replaces that provider's still waiting, so a
-	// sign-in that failed at the provider does not keep the next one from
-	// finishing. Another provider's goes on. Only this computer's own
-	// dashboard or command line starts one.
-	if info.PKCE {
-		m.mu.Lock()
-		for state, p := range m.pending {
-			if p.kind == "browser" && p.pkce && !p.completing && !p.finished && p.provider.ID() == prov.ID() {
-				p.finished = true
-				delete(m.pending, state)
-				close(p.done)
-			}
-		}
-		m.mu.Unlock()
+	if _, err := m.track(owner, info.State, prov, reloginTarget, "browser", info.PKCE, nil); err != nil {
+		return Handle{}, err
 	}
-	m.track(info.State, prov, reloginTarget, "browser", info.PKCE)
 	return Handle{State: info.State, URL: info.URL, Kind: info.Kind}, nil
 }
 
-// StartDevice begins a device-code login and spawns the background poller:
-// when the user authorizes, the flow completes itself and persists. Like
-// Start, reloginTarget adopts the existing account id on completion.
+// StartDevice begins a device-code login for the host itself.
 func (m *Manager) StartDevice(ctx context.Context, prov provider.Provider, reloginTarget string) (Handle, error) {
+	return m.StartDeviceFor(ctx, "", prov, reloginTarget)
+}
+
+// StartDeviceFor begins a device-code login scoped to owner and spawns the
+// background poller. Discarding cancels the poller context so rejected or
+// abandoned device flows do not keep polling upstream.
+func (m *Manager) StartDeviceFor(ctx context.Context, owner string, prov provider.Provider, reloginTarget string) (Handle, error) {
+	if m.atCapacity(owner, "") {
+		return Handle{}, ErrTooManyPending
+	}
 	info, poll, err := prov.DeviceStart(ctx)
 	if err != nil {
 		return Handle{}, fmt.Errorf("start device login: %w", err)
 	}
-	p := m.track(info.State, prov, reloginTarget, "device", false)
+	pollCtx, cancel := context.WithCancel(ctx)
+	p, err := m.track(owner, info.State, prov, reloginTarget, "device", false, cancel)
+	if err != nil {
+		cancel()
+		return Handle{}, err
+	}
 	go func() {
-		account, err := poll(ctx)
+		defer cancel()
+		account, err := poll(pollCtx)
+		m.mu.Lock()
+		if p.finished {
+			m.mu.Unlock()
+			return
+		}
+		p.persisting = true
+		m.mu.Unlock()
 		if err == nil && m.persist != nil {
 			err = m.persist(&account, reloginTarget)
 		}
@@ -144,17 +180,22 @@ func (m *Manager) StartDevice(ctx context.Context, prov provider.Provider, relog
 	return Handle{State: info.State, Kind: info.Kind, VerificationURL: info.VerificationURL, UserCode: info.UserCode}, nil
 }
 
-// Complete finishes a browser flow identified by state. It is called by the
-// OAuth callback endpoint. The exchanged account is persisted immediately
-// so completion never depends on anyone polling.
+// Complete finishes a host-owned browser flow identified by state.
 func (m *Manager) Complete(ctx context.Context, state, code string) error {
+	return m.CompleteFor(ctx, "", state, code)
+}
+
+// CompleteFor finishes a browser flow identified by state and owned by owner.
+// The exchanged account is persisted immediately so completion never depends
+// on anyone polling.
+func (m *Manager) CompleteFor(ctx context.Context, owner, state, code string) error {
 	m.mu.Lock()
 	m.gcLocked()
 	if state == "" {
-		state = m.singlePendingLocked("")
+		state = m.singlePendingLocked(owner, "")
 	}
 	p, ok := m.pending[state]
-	if !ok || p.kind != "browser" || p.completing {
+	if !ok || p.owner != owner || p.kind != "browser" || p.completing {
 		m.mu.Unlock()
 		return ErrUnknown
 	}
@@ -181,18 +222,73 @@ func (m *Manager) Complete(ctx context.Context, state, code string) error {
 	return err
 }
 
-// finishLocked records a sign-in's outcome, once.
+// finishLocked records a sign-in's outcome, once, keeping result capacity
+// partitioned by owner so a churning paired device cannot evict the host's
+// or another device's completed login result.
 func (m *Manager) finishLocked(state string, p *pending, account store.Account, err error) {
 	if p.finished {
 		return
 	}
 	p.finished = true
 	m.gcResultsLocked()
-	m.results[state] = result{account: account, err: err, at: time.Now()}
+	m.evictResultsLocked(p.owner)
+	m.results[state] = result{owner: p.owner, account: account, err: err, at: time.Now()}
 	if m.pending[state] == p {
 		delete(m.pending, state)
 	}
 	close(p.done)
+}
+
+func (m *Manager) evictResultsLocked(owner string) {
+	var ownerCount, pairedCount int
+	pairedCounts := map[string]int{}
+	for _, r := range m.results {
+		if r.owner == owner {
+			ownerCount++
+		}
+		if r.owner != "" {
+			pairedCount++
+			pairedCounts[r.owner]++
+		}
+	}
+	evictOldest := func(matchOwner string) {
+		var oldestKey string
+		var oldestAt time.Time
+		for k, r := range m.results {
+			if r.owner != matchOwner {
+				continue
+			}
+			if oldestKey == "" || r.at.Before(oldestAt) {
+				oldestKey, oldestAt = k, r.at
+			}
+		}
+		if oldestKey != "" {
+			delete(m.results, oldestKey)
+		}
+	}
+	if owner == "" {
+		if ownerCount >= maxResultsHost {
+			evictOldest("")
+		}
+		return
+	}
+	if ownerCount >= maxResultsPerDevice {
+		evictOldest(owner)
+		return
+	}
+	if pairedCount >= maxResultsPaired {
+		// Evict from the paired device holding the most results (never the host).
+		var victim string
+		var maxCount int
+		for dev, count := range pairedCounts {
+			if count > maxCount {
+				victim, maxCount = dev, count
+			}
+		}
+		if victim != "" {
+			evictOldest(victim)
+		}
+	}
 }
 
 // ErrNoCode refuses a callback that brings no sign-in code.
@@ -212,11 +308,17 @@ func (m *Manager) CompleteUnnamed(ctx context.Context, code string) (string, err
 
 // CompleteUnnamedFor is CompleteUnnamed for a callback that comes back
 // where one provider's sign-ins do (providerID; "" for any): among that
-// provider's sign-ins only.
+// provider's host-owned sign-ins only.
 func (m *Manager) CompleteUnnamedFor(ctx context.Context, providerID, code string) (string, error) {
+	return m.CompleteUnnamedForOwner(ctx, "", providerID, code)
+}
+
+// CompleteUnnamedForOwner finishes an unnamed PKCE callback scoped strictly
+// to owner ("" for host, or a paired device ID) and providerID.
+func (m *Manager) CompleteUnnamedForOwner(ctx context.Context, owner, providerID, code string) (string, error) {
 	m.mu.Lock()
 	m.gcLocked()
-	state := m.singlePendingLocked(providerID)
+	state := m.singlePendingLocked(owner, providerID)
 	p := m.pending[state]
 	m.mu.Unlock()
 	if p == nil {
@@ -309,30 +411,50 @@ func (m *Manager) recorded(state string, p *pending) error {
 	return ErrUnknown
 }
 
-// Discard drops a sign-in that was started but will not be offered, such as
-// one whose callback port another program holds. Left pending, it would
-// make the next sign-in ambiguous for a callback that names no state.
+// Discard drops a host-owned sign-in that was started but will not be offered,
+// such as one whose callback port another program holds.
 func (m *Manager) Discard(state string) {
+	m.DiscardFor("", state)
+}
+
+// DiscardFor drops a pending sign-in owned by owner. For device flows, it also
+// cancels the background poller unless persistence has already begun.
+func (m *Manager) DiscardFor(owner, state string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if p, ok := m.pending[state]; ok && !p.completing && !p.finished {
-		p.finished = true
-		delete(m.pending, state)
-		close(p.done)
+	p, ok := m.pending[state]
+	if !ok || p.owner != owner || p.finished || p.persisting || (p.kind != "device" && p.completing) {
+		m.mu.Unlock()
+		return
+	}
+	p.finished = true
+	cancel := p.cancel
+	delete(m.pending, state)
+	close(p.done)
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
 }
 
-// Outcome reports the current status of a login flow. finished=true means
-// the outcome (success or failure) is being reported with this call.
+// Outcome reports the current status of a host-owned login flow.
 func (m *Manager) Outcome(state string, wait time.Duration) (account store.Account, err error, finished bool) {
+	return m.OutcomeFor("", state, wait)
+}
+
+// OutcomeFor reports the current status of a login flow owned by owner.
+// finished=true means the outcome (success or failure) is being reported.
+func (m *Manager) OutcomeFor(owner, state string, wait time.Duration) (account store.Account, err error, finished bool) {
 	deadline := time.Now().Add(wait)
 	for {
 		m.mu.Lock()
-		if res, ok := m.results[state]; ok {
+		if res, ok := m.results[state]; ok && res.owner == owner {
 			m.mu.Unlock()
 			return res.account, res.err, true
 		}
 		p, ok := m.pending[state]
+		if ok && p.owner != owner {
+			ok = false
+		}
 		m.mu.Unlock()
 		if !ok {
 			return store.Account{}, ErrUnknown, true
@@ -351,19 +473,62 @@ func (m *Manager) Outcome(state string, wait time.Duration) (account store.Accou
 	}
 }
 
-// track records a new pending flow.
-func (m *Manager) track(state string, prov provider.Provider, reloginTarget, kind string, pkce bool) *pending {
-	m.mu.Lock()
-	m.gcLocked()
-	p := &pending{provider: prov, reloginTarget: reloginTarget, kind: kind, pkce: pkce, completing: kind == "device",
-		tries: make(chan struct{}, unnamedTries), done: make(chan struct{}), started: time.Now()}
-	m.pending[state] = p
-	m.mu.Unlock()
-	return p
+func (m *Manager) atCapacityLocked(owner, replacePKCEProvider string) bool {
+	var ownerCount, pairedCount int
+	for _, p := range m.pending {
+		if replacePKCEProvider != "" && p.owner == owner && p.kind == "browser" && p.pkce && !p.completing && !p.finished && p.provider.ID() == replacePKCEProvider {
+			continue
+		}
+		if p.owner == owner {
+			ownerCount++
+		}
+		if p.owner != "" {
+			pairedCount++
+		}
+	}
+	if owner == "" {
+		return ownerCount >= maxPendingHost
+	}
+	return ownerCount >= maxPendingPerDevice || pairedCount >= maxPendingPaired
 }
 
-// SinglePending returns the only tracked pending login state, or "" when
-// none or more than one exist. OpenAI's redirect does not echo the state
+func (m *Manager) atCapacity(owner, replacePKCEProvider string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.gcLocked()
+	return m.atCapacityLocked(owner, replacePKCEProvider)
+}
+
+// track atomically checks capacity, replaces any superseded PKCE login for the
+// same (owner, provider), and records the new pending flow.
+func (m *Manager) track(owner, state string, prov provider.Provider, reloginTarget, kind string, pkce bool, cancel context.CancelFunc) (*pending, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.gcLocked()
+	replaceProvider := ""
+	if kind == "browser" && pkce {
+		replaceProvider = prov.ID()
+	}
+	if m.atCapacityLocked(owner, replaceProvider) {
+		return nil, ErrTooManyPending
+	}
+	if replaceProvider != "" {
+		for oldState, p := range m.pending {
+			if p.owner == owner && p.kind == "browser" && p.pkce && !p.completing && !p.finished && p.provider.ID() == replaceProvider {
+				p.finished = true
+				delete(m.pending, oldState)
+				close(p.done)
+			}
+		}
+	}
+	p := &pending{owner: owner, provider: prov, reloginTarget: reloginTarget, kind: kind, pkce: pkce, completing: kind == "device",
+		cancel: cancel, tries: make(chan struct{}, unnamedTries), done: make(chan struct{}), started: time.Now()}
+	m.pending[state] = p
+	return p, nil
+}
+
+// SinglePending returns the only tracked host-owned pending login state, or ""
+// when none or more than one exist. OpenAI's redirect does not echo the state
 // parameter back on the callback URL, so a single in-flight login resolves
 // by being the only one (the Codex CLI works the same way). Only logins whose
 // code PKCE binds to them count: for the others the state is the only proof,
@@ -372,13 +537,13 @@ func (m *Manager) SinglePending() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.gcLocked()
-	return m.singlePendingLocked("")
+	return m.singlePendingLocked("", "")
 }
 
-func (m *Manager) singlePendingLocked(providerID string) string {
+func (m *Manager) singlePendingLocked(owner, providerID string) string {
 	var found string
 	for state, p := range m.pending {
-		if p.kind == "browser" && p.pkce && !p.completing && (providerID == "" || p.provider.ID() == providerID) {
+		if p.owner == owner && p.kind == "browser" && p.pkce && !p.completing && (providerID == "" || p.provider.ID() == providerID) {
 			if found != "" {
 				return ""
 			}

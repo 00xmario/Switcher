@@ -161,6 +161,7 @@ assert.match(inactiveMenu, /data-act="inactive" data-mode="off"/);
 assert.doesNotMatch(inactiveMenu, /data-act="(activate|relogin|auto-reset|fable-reset)"/);
 assert.match(accountContext.accountMenuHTML({ id: 'active-id', provider: 'codex' }), /data-act="inactive" data-mode="on"/);
 const clientMenu = accountContext.accountMenuHTML({ id: 'banked-id', provider: 'codex' });
+assert.match(clientMenu, /data-act="relogin"/, 'paired client can relogin accounts kept on the host');
 assert.doesNotMatch(clientMenu, /data-act="delete"/);
 assert.match(clientMenu, /<p class="menu-note">To remove this account, use Switcher on Studio &amp; Mac<\/p>/);
 delete accountContext.data.remote;
@@ -266,9 +267,12 @@ assert.equal(compactPage, false);
 assert.match(providersEl.innerHTML, /class="account-list "[\s\S]*expanded-a[\s\S]*expanded-b/);
 // An inactive account leaves the list for the inactive one below it.
 renderContext.data.accounts = [{ id: 'a', provider: 'codex' }, { id: 'b', provider: 'codex', inactive: true }];
+renderContext.data.remote = { role: 'client', host: 'k12' };
 renderContext.render();
 assert.match(providersEl.innerHTML, /expanded-a[\s\S]*<\/div>[\s\S]*inactive-b/);
 assert.doesNotMatch(providersEl.innerHTML, /expanded-b/);
+assert.match(providersEl.innerHTML, /class="add-provider" data-add="codex">Add account</, 'paired client shows Add account');
+delete renderContext.data.remote;
 renderContext.data.accounts = [{ id: 'a', provider: 'codex' }, { id: 'b', provider: 'codex' }];
 // A paired host supplies provider ids; none of them may become markup.
 const realEscape = source.slice(source.indexOf('function escapeHTML(s) {'), source.indexOf('\n// fmtRemaining'));
@@ -474,4 +478,72 @@ console.log('State ordering and fast Recheck reconciliation: OK');
   assert.doesNotMatch(evil, /<img/);
   assert.match(evil, /Usage limit · off/);
   assert.doesNotMatch(hover.windowHTML({ label: 'Weekly', used_percent: 1, resets_at: null }, 'fake', '50%"><b>'), /<b>|limit-zone/);
+}
+
+// Inactive dock markup: shows sleek collapsible dock with direct Make active button and no Idle label.
+{
+  const dock = accountContext.inactiveListHTML([{ id: 'gone-1', provider: 'claude', email: 'parked@example.com', plan: 'claude_max_20x', inactive: true }]);
+  assert.match(dock, /<details class="inactive-list" open>/);
+  assert.match(dock, /class="inactive-count">1</);
+  assert.match(dock, /data-act="inactive" data-mode="off" data-account-id="gone-1"[\s\S]*Make active/);
+  assert.match(dock, /Paused/);
+  assert.doesNotMatch(dock, />Idle</);
+}
+
+// Settings section switching must not scroll down on same-section clicks or when
+// the layout top is already in view; it only scrolls back up when scrolled deep.
+{
+  const scrollCalls = [];
+  let layoutTop = 120;
+  let scrollY = 0;
+  const sections = [
+    { dataset: { section: 'general' }, hidden: false },
+    { dataset: { section: 'switching' }, hidden: true },
+  ];
+  const navItems = [
+    { dataset: { section: 'general' }, attrs: { 'aria-current': 'page' }, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } },
+    { dataset: { section: 'switching' }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } },
+  ];
+  const settingsCtx = vm.createContext({
+    SECTIONS: [{ id: 'general' }, { id: 'switching' }],
+    settingsSection: 'general',
+    sessionStorage: { setItem() {} },
+    history: { replaceState() {} },
+    moveSettingsGlider() {},
+    playMark() {},
+    settingsPage: {
+      querySelector(sel) {
+        if (sel === '.set-layout') return { getBoundingClientRect: () => ({ top: layoutTop }) };
+        const m = sel.match(/\[data-section="([a-z]+)"\]/);
+        return m ? sections.find(s => s.dataset.section === m[1]) : null;
+      },
+      querySelectorAll(sel) {
+        if (sel === '.set-nav-item') return navItems;
+        if (sel === '.set-section') return sections;
+        return [];
+      },
+    },
+    get scrollY() { return scrollY; },
+    scrollTo(opts) { scrollCalls.push(opts); },
+  });
+  const fnStart = source.indexOf('function showSettingsSection(id) {');
+  const fnEnd = source.indexOf('\n// moveSettingsGlider', fnStart);
+  vm.runInContext(source.slice(fnStart, fnEnd) + '\nthis.showSettingsSection = showSettingsSection;', settingsCtx);
+
+  // Clicking the already-active section must be a complete no-op.
+  settingsCtx.showSettingsSection('general');
+  assert.equal(scrollCalls.length, 0, 'clicking the active section must not scroll');
+
+  // Switching while near top (layoutTop >= 0) must not scroll at all.
+  settingsCtx.showSettingsSection('switching');
+  assert.equal(sections[0].hidden, true);
+  assert.equal(sections[1].hidden, false);
+  assert.equal(scrollCalls.length, 0, 'switching sections while top is visible must not scroll');
+
+  // Switching after scrolling deep down (layoutTop < 0) scrolls back up cleanly.
+  layoutTop = -340;
+  scrollY = 460;
+  settingsCtx.showSettingsSection('general');
+  assert.equal(scrollCalls.length, 1);
+  assert.equal(scrollCalls[0].top, 0);
 }

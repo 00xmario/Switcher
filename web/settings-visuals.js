@@ -19,12 +19,15 @@ export const ICONS = {
   bolt: icon('<path d="M13 2.5L5 13.5h6.5L10.5 21.5 19 10h-6.5z"/>'),
   pass: icon('<path d="M4 12h12M12 6l6 6-6 6"/>'),
   check: icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  pause: icon('<path d="M9 6v12M15 6v12"/>'),
+  calendar: icon('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/>'),
+  bell: icon('<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
 };
 
 // tone tints each section's header glow and hero; group heads the nav.
 export const SECTIONS = [
-  { id: 'general', group: 'Accounts', title: 'General', sub: 'Appearance, account layout and the menu bar.', tile: 'slate', icon: 'sliders', tone: '#8d97a8' },
-  { id: 'switching', group: 'Accounts', title: 'Switching', sub: 'Claude Code’s login, and what happens when an account runs out.', tile: 'brand', icon: 'mark', tone: '#43dc8d' },
+  { id: 'general', group: 'Accounts', title: 'General', sub: 'Theme, account layout, startup and the menu bar.', tile: 'slate', icon: 'sliders', tone: '#8d97a8' },
+  { id: 'switching', group: 'Accounts', title: 'Switching', sub: 'Automatic failover, banked resets, usage reserves and Claude Code.', tile: 'brand', icon: 'mark', tone: '#43dc8d' },
   { id: 'desktop', group: 'Connect', title: 'Claude Desktop', sub: 'An account per Desktop conversation.', tile: 'clay', icon: 'desktop', tone: '#e8916f' },
   { id: 'sharing', group: 'Connect', title: 'Share between Macs', sub: 'One Mac keeps the accounts; your other Macs use them.', tile: 'blue', icon: 'macs', tone: '#55a0ff' },
   { id: 'phone', group: 'Connect', title: 'Phone', sub: 'Usage, switching and banked resets in your pocket.', tile: 'teal', icon: 'phone', tone: '#34c9a6' },
@@ -86,11 +89,13 @@ export function layoutChooserHTML(layout) {
   </div>`;
 }
 
-// menuPreviewHTML sketches the menu bar dropdown with or without usage bars.
-export function menuPreviewHTML(bars) {
+// menuPreviewHTML sketches the menu bar dropdown with or without usage bars,
+// and shows a gentle reset-alert toast when reset notifications are enabled.
+export function menuPreviewHTML(bars, alerts = false) {
   const row = (label, left) => `<div class="mp-row"><span class="mp-label">${label}</span><span class="mp-bar"><i style="--w:${left}%"></i></span><span class="mp-left">${left}% left</span></div>`;
-  return `<div class="menu-preview ${bars ? '' : 'no-bars'}" aria-hidden="true">
+  return `<div class="menu-preview ${bars ? '' : 'no-bars'} ${alerts ? 'has-alerts' : ''}" aria-hidden="true">
     <div class="mp-strip"><span class="mp-icon">${switcherMark({ mono: true, size: 13 })}</span><span>9:41</span></div>
+    <div class="mp-alert">${ICONS.bell}<span>Weekly quota reset · 100%</span></div>
     <div class="mp-menu">
       <div class="mp-account"><span class="mp-email"></span><b>Ultra</b></div>
       ${row('Weekly', 66)}${row('Fable', 39)}
@@ -102,16 +107,102 @@ export function menuPreviewHTML(bars) {
 // a track with a request travelling along it, one stop per step.
 export function ladderHTML(autoReset) {
   const steps = [
-    { icon: ICONS.empty, title: 'Runs out', sub: 'The provider says the account is out of usage.' },
-    { icon: switcherMark({ size: 20, id: 'ladder-mark' }), title: 'Next paid account', sub: 'Switcher retries the request there.', key: 'move' },
-    { icon: ICONS.bolt, title: 'Banked reset', sub: 'When no paid account is left.', key: 'reset', off: !autoReset },
-    { icon: ICONS.pass, title: 'Free, then the limit', sub: 'A Free account, then the provider’s message.' },
+    { icon: ICONS.empty, title: 'Hits limit', sub: 'Active account reaches 0% or its saved reserve.' },
+    { icon: switcherMark({ size: 20, id: 'ladder-mark' }), title: 'Next paid account', sub: 'Moves to the paid account with the most left.', key: 'move' },
+    { icon: ICONS.bolt, title: 'Banked reset', sub: 'Spends a reset credit if no paid account is left.', key: 'reset', off: !autoReset },
+    { icon: ICONS.pass, title: 'Free, then stop', sub: 'Tries a Free account, or shows the limit.' },
   ];
   return `<ol class="ladder ${autoReset ? '' : 'skips-reset'}">${steps.map((s, i) => `<li class="ladder-step ${s.key ? `is-${s.key}` : ''} ${s.off ? 'is-off' : ''}" ${s.key === 'reset' ? 'data-ladder-reset' : ''} style="--i:${i}">
     <span class="ladder-icon">${s.icon}</span>
     <strong>${s.title}</strong><span>${s.sub}</span>
     ${s.key === 'reset' ? `<em class="ladder-state">${autoReset ? 'On' : 'Off'}</em>` : ''}
   </li>`).join('')}<li class="ladder-runner" aria-hidden="true"></li></ol>`;
+}
+
+// bankedResetsRulesHTML clearly separates how automatic banked resets behave
+// for Codex (follows the global toggle, overridable per account) versus Claude
+// (always opt-in per account, with separate weekly and Fable reset controls).
+export function bankedResetsRulesHTML(autoReset, logos = {}) {
+  return `<div class="br-rules" data-banked-rules>
+    <div class="br-rule ${autoReset ? 'is-on' : 'is-off'}" data-br-codex>
+      <div class="br-rule-head">
+        <span class="br-logo">${logos.codex || ICONS.bolt}</span>
+        <strong>Codex</strong>
+        <span class="br-badge" data-br-codex-badge>${autoReset ? 'Auto: On' : 'Auto: Off'}</span>
+      </div>
+      <p>Follows the switch above by default. You can still override any Codex account in its <b>⋯</b> menu.</p>
+      <div class="br-meter" aria-hidden="true"><span class="br-meter-fill"></span></div>
+    </div>
+    <div class="br-rule is-manual">
+      <div class="br-rule-head">
+        <span class="br-logo is-claude">${logos.claude || ICONS.bolt}</span>
+        <strong>Claude</strong>
+        <span class="br-badge">Per account</span>
+      </div>
+      <p>Never spent automatically unless you turn it on for a specific account in its <b>⋯</b> menu (weekly or Fable resets).</p>
+    </div>
+  </div>`;
+}
+
+// reserveVisualHTML animates how a usage reserve protects part of an account's
+// weekly quota (for web chats) and hands off automatically to another account.
+export function reserveVisualHTML() {
+  return `<div class="reserve-stage" aria-hidden="true">
+    <div class="rv-card rv-from">
+      <div class="rv-top">
+        <span class="rv-name">Account A</span>
+        <span class="rv-tag rv-tag-a"><i class="rv-t1">Active</i><i class="rv-t2">At limit</i></span>
+      </div>
+      <div class="rv-track">
+        <span class="rv-reserve-zone"></span>
+        <span class="rv-fill rv-fill-a"></span>
+        <span class="rv-tick"></span>
+      </div>
+      <div class="rv-foot">
+        <span class="rv-shield">${ICONS.shield} 10% kept for web chat</span>
+      </div>
+    </div>
+    <div class="rv-bridge">
+      <span class="rv-pulse"></span>
+      <span class="rv-arrow">${ICONS.pass}</span>
+      <span class="rv-bridge-label">Auto-switch</span>
+    </div>
+    <div class="rv-card rv-to">
+      <div class="rv-top">
+        <span class="rv-name">Account B</span>
+        <span class="rv-tag rv-tag-b"><i class="rv-t1">Standby</i><i class="rv-t2">Active</i></span>
+      </div>
+      <div class="rv-track">
+        <span class="rv-fill rv-fill-b"></span>
+      </div>
+      <div class="rv-foot">
+        <span>84% left · takes over</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+// accountModesVisualHTML highlights per-account lifecycle controls (ending
+// soon priority and inactive/parked accounts) in two scannable animated tiles.
+export function accountModesVisualHTML() {
+  return `<div class="set-modes-grid">
+    <div class="set-mode-tile is-ending">
+      <div class="set-mode-head">
+        <span class="set-mode-icon">${ICONS.calendar}</span>
+        <strong>Ending soon</strong>
+        <span class="set-mode-pill">Used first</span>
+      </div>
+      <p>Set a subscription end date in an account’s <b>⋯</b> menu. Switcher uses that account first until it expires so paid days don’t go to waste.</p>
+    </div>
+    <div class="set-mode-tile is-paused">
+      <div class="set-mode-head">
+        <span class="set-mode-icon">${ICONS.pause}</span>
+        <strong>Inactive accounts</strong>
+        <span class="set-mode-pill">Parked</span>
+      </div>
+      <p>Pause an account from its <b>⋯</b> menu to keep it saved without polling it, switching to it, or showing it in the menu bar. Click <b>Make active</b> anytime.</p>
+    </div>
+  </div>`;
 }
 
 // securityHeroHTML summarizes who can reach this Switcher. Browsers on

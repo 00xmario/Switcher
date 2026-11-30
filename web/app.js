@@ -10,7 +10,7 @@ import { createInsightsPage } from './insights.js';
 import { switcherMark, playMark } from './brand.js';
 import { mergeInstallProgress, installProgressHTML, paintInstallProgress } from './update-progress.js';
 import { createLiveState } from './live-state.js';
-import { SECTIONS, navHTML, sectionHeadHTML, accountLayout, LAYOUTS, layoutChooserHTML, menuPreviewHTML, ladderHTML, securityHeroHTML } from './settings-visuals.js';
+import { SECTIONS, navHTML, sectionHeadHTML, accountLayout, LAYOUTS, layoutChooserHTML, menuPreviewHTML, ladderHTML, bankedResetsRulesHTML, reserveVisualHTML, accountModesVisualHTML, securityHeroHTML } from './settings-visuals.js';
 
 // The load page: what is using this computer, or the host. The menu bar's
 // and the tray's load card open it as #load.
@@ -715,19 +715,30 @@ function accountHTML(account) {
     </div>`;
 }
 
-// inactiveAccountHTML is an account the user made inactive: a dim row with
-// no usage, under its provider's active accounts. Its menu makes it active
-// again or removes it.
+// inactiveAccountHTML is an account the user parked: kept in a sleek,
+// distinct dock below the active accounts, with a direct Make active button
+// and its menu for removing it on the host.
 function inactiveAccountHTML(account) {
   const plan = PLAN_NAMES[account.plan] || account.plan || '';
   return `
     <div class="account inactive-account" data-id="${escapeHTML(account.id)}">
       <div class="account-head">
+        <span class="acct-initials is-inactive" aria-hidden="true">${escapeHTML(accountInitials(account))}</span>
         <div class="who">
-          ${accountIdentityHTML(account, false)}
-          <div class="meta">${plan ? `<span>${escapeHTML(plan)}</span>` : ''}<span>Inactive</span></div>
+          <div class="identity-line">
+            <div class="email" tabindex="0">${escapeHTML(account.email)}</div>
+            <span class="inactive-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg>Paused</span>
+          </div>
+          <div class="meta">
+            ${plan ? `<span>${escapeHTML(plan)}</span>` : ''}
+            <span class="inactive-note">Skipped by switching &amp; hidden from menu bar</span>
+          </div>
         </div>
         <div class="actions">
+          <button class="inactive-wake" type="button" data-act="inactive" data-mode="off" data-account-id="${escapeHTML(account.id)}" title="Switcher checks and uses this account again">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+            Make active
+          </button>
           <button class="account-menu-trigger" data-account-menu type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHTML(account.email)}" title="More account actions">⋯</button>
         </div>
       </div>
@@ -736,7 +747,20 @@ function inactiveAccountHTML(account) {
 
 function inactiveListHTML(accounts) {
   if (!accounts.length) return '';
-  return `<div class="inactive-list"><p class="inactive-head">Inactive · ${accounts.length}</p>${accounts.map(inactiveAccountHTML).join('')}</div>`;
+  return `<details class="inactive-list" open>
+    <summary class="inactive-head">
+      <span class="inactive-head-left">
+        <span class="inactive-head-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6v12M15 6v12"/></svg>
+        </span>
+        <span class="inactive-head-title">Inactive</span>
+        <span class="inactive-count">${accounts.length}</span>
+        <span class="inactive-head-sub">Parked · not checked or used</span>
+      </span>
+      <svg class="inactive-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </summary>
+    <div class="inactive-items">${accounts.map(inactiveAccountHTML).join('')}</div>
+  </details>`;
 }
 
 function compactWindowHTML(win, limit = 0) {
@@ -971,7 +995,7 @@ function accountMenuHTML(account) {
     ${fableResetMenuHTML(account)}
     ${usageLimitMenuHTML(account)}
     ${endDateMenuHTML(account)}
-    ${ADD_METHOD[account.provider] === 'key' || data.remote?.role === 'client' ? '' : `<button type="button" role="menuitem" data-act="relogin" data-provider="${escapeHTML(account.provider)}" data-account-id="${escapeHTML(account.id)}">Relogin</button>`}
+    ${ADD_METHOD[account.provider] === 'key' ? '' : `<button type="button" role="menuitem" data-act="relogin" data-provider="${escapeHTML(account.provider)}" data-account-id="${escapeHTML(account.id)}">Relogin</button>`}
     <button type="button" role="menuitem" data-act="inactive" data-mode="on" data-account-id="${escapeHTML(account.id)}" title="Keep the account but hide it from the menu bar; Switcher stops checking and using it">Make inactive</button>
     ${data.remote?.role === 'client'
       ? `<p class="menu-note">To remove this account, use Switcher on ${escapeHTML(data.remote.host || 'the computer it is on')}</p>`
@@ -1121,7 +1145,6 @@ function render() {
   const order = (data.order || Object.keys(PROVIDER_NAMES))
     .filter(id => !(data.hidden || []).includes(id));
   document.getElementById('update-slot').innerHTML = updateBannerHTML() + remoteBannerHTML();
-  const usingHost = data.remote?.role === 'client';
   const versionBadge = document.querySelector('.brand-version');
   if (versionBadge && data.version) versionBadge.textContent = `(v${data.version})`;
   if (typeof settingsWaitingForState !== 'undefined' && settingsWaitingForState && data.version && typeof settingsPage !== 'undefined' && !settingsPage.hidden) renderSettings();
@@ -1140,7 +1163,7 @@ function render() {
           <h2>${escapeHTML(PROVIDER_NAMES[providerID] || providerID)}</h2>
           ${providerID === 'claude' ? claudeSessionSync.html() : ''}
           <span class="count">${accounts.length}</span>
-          ${usingHost ? '' : `<button class="add-provider" data-add="${escapeHTML(providerID)}">Add account</button>`}
+          <button class="add-provider" data-add="${escapeHTML(providerID)}">Add account</button>
           <span class="provider-tools">
             <button data-menu="${escapeHTML(providerID)}" title="Provider options">⋯</button>
           </span>
@@ -1640,21 +1663,23 @@ providersEl.addEventListener('dragover', (event) => {
 // "Add account" and "Relogin".
 async function startProviderLogin(providerID, reloginOf) {
   if (authState.locked) return;
-  try {
-    const imported = await api('/api/login/import', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider: providerID, relogin_of: reloginOf || undefined }),
-    });
-    if (authState.locked) return;
-    if (imported.status === 'ok' && imported.account) {
-      if (reloginOf) pendingRechecks.delete(reloginOf);
-      toast(`Imported the ${PROVIDER_NAMES[providerID] || providerID} CLI login: ${imported.account.email}`);
-      await refreshState();
-      await refreshAllUsage();
-      return;
-    }
-  } catch { /* fall through to the interactive flow */ }
+  if (data.remote?.role !== 'client') {
+    try {
+      const imported = await api('/api/login/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: providerID, relogin_of: reloginOf || undefined }),
+      });
+      if (authState.locked) return;
+      if (imported.status === 'ok' && imported.account) {
+        if (reloginOf) pendingRechecks.delete(reloginOf);
+        toast(`Imported the ${PROVIDER_NAMES[providerID] || providerID} CLI login: ${imported.account.email}`);
+        await refreshState();
+        await refreshAllUsage();
+        return;
+      }
+    } catch { /* fall through to the interactive flow */ }
+  }
   if (authState.locked) return;
   const login = await api('/api/login', {
     method: 'POST',
@@ -1663,8 +1688,14 @@ async function startProviderLogin(providerID, reloginOf) {
   });
   if (authState.locked) return;
   if (login.kind === 'device') {
+    if (typeof login.verification_url !== 'string' || !login.verification_url.startsWith('https://')) {
+      throw new Error('Unexpected verification link');
+    }
     showDeviceModal(login.verification_url, login.user_code, `Sign in to ${PROVIDER_NAMES[providerID] || providerID}`);
   } else {
+    if (typeof login.url !== 'string' || !login.url.startsWith('https://')) {
+      throw new Error('Unexpected sign-in link');
+    }
     const w = 520, h = 720;
     const left = Math.max(0, Math.round((screen.width - w) / 2));
     const top = Math.max(0, Math.round((screen.height - h) / 2));
@@ -1732,7 +1763,7 @@ async function pollLogin(state, reloginOf) {
   const deadline = Date.now() + 5 * 60 * 1000;
   while (Date.now() < deadline && !authState.locked) {
     try {
-      const res = await api(`/api/login/${state}`);
+      const res = await api(`/api/login/${encodeURIComponent(state)}`);
       if (res.status === 'done') {
         document.querySelector('.device-overlay')?.remove();
         if (reloginOf) pendingRechecks.delete(reloginOf);
@@ -2654,8 +2685,12 @@ let settingsSection = (location.hash.match(/^#settings\/([a-z]+)$/) || [])[1] ||
 
 // showSettingsSection swaps the visible section without re-rendering, so
 // modules keep their state, and remembers it for this browser tab.
+// Switching never scrolls down; it only scrolls back up to the section top
+// if the user had scrolled deep into a taller section.
 function showSettingsSection(id) {
   if (!SECTIONS.some(s => s.id === id)) return;
+  const target = settingsPage.querySelector(`.set-section[data-section="${id}"]`);
+  if (id === settingsSection && target && !target.hidden) return;
   settingsSection = id;
   sessionStorage.setItem('switcher-settings-section', id);
   history.replaceState(null, '', `#settings/${id}`);
@@ -2665,7 +2700,14 @@ function showSettingsSection(id) {
   });
   settingsPage.querySelectorAll('.set-section').forEach(node => { node.hidden = node.dataset.section !== id; });
   moveSettingsGlider();
-  settingsPage.querySelector('.set-content')?.scrollIntoView({ block: 'nearest' });
+  const layout = settingsPage.querySelector('.set-layout');
+  if (layout && typeof layout.getBoundingClientRect === 'function') {
+    const top = layout.getBoundingClientRect().top;
+    if (top < 0 && typeof globalThis.scrollTo === 'function') {
+      const targetY = Math.max(0, (globalThis.scrollY || 0) + top - 20);
+      globalThis.scrollTo({ top: targetY < 180 ? 0 : targetY, behavior: 'instant' });
+    }
+  }
   if (id === 'about') playMark(settingsPage.querySelector('.set-about-mark'));
 }
 
@@ -2908,14 +2950,14 @@ async function renderSettings() {
           ? 'For the Switcher tray (switcher tray): usage bars show in its menu and panel, and reset alerts appear while it runs.'
           : 'Needs the Switcher menu bar app; reset alerts also need notification permission.'}</p></div>
         <div class="set-split">
-          ${menuPreviewHTML(status.menu_usage_bars !== false)}
+          ${menuPreviewHTML(status.menu_usage_bars !== false, !!status.reset_notifications)}
           <div class="set-rows">
             <div class="settings-row">
               <div><strong>Usage bars</strong><span class="dim">Remaining quota at a glance</span></div>
               <label class="switch-wrap"><input type="checkbox" id="menu-usage-bars" aria-label="Show usage bars in the menu bar" ${status.menu_usage_bars !== false ? 'checked' : ''}><span class="switch-visual"></span></label>
             </div>
             <div class="settings-row">
-              <div><strong>Reset alerts</strong><span class="dim">When a usage window resets</span></div>
+              <div><strong>Reset alerts</strong><span class="dim">Notify when a usage window refills</span></div>
               <label class="switch-wrap"><input type="checkbox" id="reset-notifications" aria-label="Notify when a usage window is due to reset" ${status.reset_notifications ? 'checked' : ''}><span class="switch-visual"></span></label>
             </div>
           </div>
@@ -2923,30 +2965,46 @@ async function renderSettings() {
       </div>`,
     switching: `
       <div class="settings-card set-ladder-card">
-        <div class="set-card-head"><h3>When an account runs out</h3><p class="settings-sub">Switcher never switches while the account you picked works. When it runs out, this is the order.</p></div>
+        <div class="set-card-head"><h3>When an account runs out</h3><p class="settings-sub">Switcher keeps using the account you picked while it has quota. Once it hits 0% or its saved reserve, Switcher follows this order.</p></div>
         ${ladderHTML(status.auto_use_reset)}
         <div class="settings-row set-row-icon">
           <span class="set-icon">${LOGOS.claude || ''}</span>
-          <div><strong>Switch Claude automatically</strong><span class="dim">Claude Code and Claude Desktop conversations move to the Claude account with the most usage left.</span></div>
+          <div><strong>Switch Claude automatically</strong><span class="dim">Move Claude Code and Claude Desktop to the Claude account with the most usage left when the active one runs out or hits its reserve.</span></div>
           <label class="switch-wrap"><input type="checkbox" id="auto-switch-claude" aria-label="Switch Claude automatically when an account runs out of usage" ${status.auto_switch_claude !== false ? 'checked' : ''}><span class="switch-visual"></span></label>
         </div>
+      </div>
+      <div class="settings-card">
+        <div class="set-card-head"><h3>Banked resets</h3><p class="settings-sub">Some plans include banked reset credits that refill your quota right away. Decide whether Switcher may spend them automatically when every paid account is empty.</p></div>
         <div class="settings-row">
-          <div><strong>Use banked resets automatically</strong><span class="dim">Codex. Each account can override this in its ⋯ menu; a Claude account only when turned on there.</span></div>
+          <div><strong>Auto-spend banked resets for Codex</strong><span class="dim">Off by default — when turned on, Switcher spends a Codex account’s banked reset instead of stopping.</span></div>
           <label class="switch-wrap"><input type="checkbox" id="auto-use-reset" aria-label="Use a banked reset automatically when an account is out of usage" ${status.auto_use_reset ? 'checked' : ''}><span class="switch-visual"></span></label>
         </div>
-        <div class="settings-row">
-          <div><strong>Usage limits</strong><span class="dim">Keep a share of an account's weekly usage for the Claude and ChatGPT chat apps: at that much left, Switcher moves to the account with the most left. Set it in the account's ⋯ menu, the menu bar, or with <code>switcher limit</code>.</span></div>
+        ${bankedResetsRulesHTML(status.auto_use_reset, LOGOS)}
+      </div>
+      <div class="settings-card">
+        <div class="set-card-head">
+          <div class="set-card-title-row">
+            <h3>Usage reserves</h3>
+            <button type="button" class="set-link-btn" data-open-accounts>Set on Accounts →</button>
+          </div>
+          <p class="settings-sub">Keep a slice of any account’s weekly quota untouched for apps Switcher doesn’t route (like Claude.ai or ChatGPT web chats). When remaining usage reaches that mark, Switcher moves to another account.</p>
         </div>
+        ${reserveVisualHTML()}
+        <p class="set-foot">Configure per account in its <b>⋯</b> menu, from the menu bar, or with <code>switcher limit</code>.</p>
+      </div>
+      <div class="settings-card">
+        <div class="set-card-head"><h3>Per-account controls</h3><p class="settings-sub">Fine-tune individual accounts from each account’s <b>⋯</b> menu on the Accounts tab.</p></div>
+        ${accountModesVisualHTML()}
       </div>
       ${code ? `<div class="settings-card">
-        <div class="set-card-head"><h3>Claude Code login</h3><p class="settings-sub">${status.claude_code_login_kept ? 'Claude Code stays signed in with this account, which keeps its Remote Control sessions. Its requests use the account you select, through the Desktop relay.' : code.available ? '“Use in Claude Code” switches Claude Code’s own login. Running sessions pick it up within about 30 seconds.' : 'Switching the Claude Code login is unavailable here.'}</p></div>
+        <div class="set-card-head"><h3>Claude Code login</h3><p class="settings-sub">${status.claude_code_login_kept ? 'Claude Code stays signed in with this account (preserving Remote Control sessions) while its requests route through your selected Switcher account.' : code.available ? '“Use in Claude Code” switches Claude Code’s own login. Running sessions pick it up within about 30 seconds.' : 'Switching the Claude Code login is unavailable here.'}</p></div>
         <div class="cc-login ${code.condition === 'ready' ? 'is-ok' : ''}">
           <span class="cc-logo">${LOGOS.claude || ''}</span>
           <div><strong>Claude Code</strong>${code.email ? `<span class="set-email" tabindex="0" title="Hover to show">${escapeHTML(code.email)}</span>` : '<span>No account</span>'}</div>
           <em class="dr-status ${code.condition === 'ready' ? 'ok' : 'warn'}">${escapeHTML(codeState)}</em>
         </div>
         ${code.message ? `<p class="settings-sub">${escapeHTML(code.message)}</p>` : ''}
-        <p class="set-foot">Switcher keeps Claude Code’s tokens in sync and backs up its config in <code>~/.switcher/claude-native/</code>. To recover a revoked login, run /login in Claude Code and import it. Avoid /logout when switching; it can revoke the old token.</p>
+        <p class="set-foot">Switcher keeps Claude Code’s tokens in sync and backs up its config in <code>~/.switcher/claude-native/</code>. To recover a revoked login, run <code>/login</code> in Claude Code and import it. Avoid <code>/logout</code> when switching; it can revoke the old token.</p>
       </div>` : ''}`,
     desktop: `<div class="set-module desktop-relay-card" id="desktop-relay-settings" aria-label="Claude Desktop account switching"></div>`,
     sharing: `<div class="set-module remote-card" id="remote-settings" aria-label="Share between Macs"></div>`,
@@ -3186,6 +3244,11 @@ async function renderSettings() {
     }
   });
 
+  settingsPage.querySelectorAll('[data-open-accounts]').forEach(b => b.addEventListener('click', () => {
+    setPage('accounts');
+    globalThis.scrollTo?.({ top: 0, behavior: 'instant' });
+  }));
+
   const resetNotifications = settingsPage.querySelector('#reset-notifications');
   resetNotifications?.addEventListener('change', async () => {
     resetNotifications.disabled = true;
@@ -3194,6 +3257,7 @@ async function renderSettings() {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reset_notifications: resetNotifications.checked }),
       });
+      settingsPage.querySelector('.menu-preview')?.classList.toggle('has-alerts', resetNotifications.checked);
       toast('Reset alert preference saved');
     } catch (err) {
       resetNotifications.checked = !resetNotifications.checked;
@@ -3217,7 +3281,12 @@ async function renderSettings() {
       step?.classList.toggle('is-off', !enabled);
       step?.closest('.ladder')?.classList.toggle('skips-reset', !enabled);
       if (step?.querySelector('.ladder-state')) step.querySelector('.ladder-state').textContent = enabled ? 'On' : 'Off';
-      toast(enabled ? 'Banked resets will be used when an account is out' : 'Banked resets stay manual');
+      const codexRule = settingsPage.querySelector('[data-br-codex]');
+      codexRule?.classList.toggle('is-on', enabled);
+      codexRule?.classList.toggle('is-off', !enabled);
+      const codexBadge = settingsPage.querySelector('[data-br-codex-badge]');
+      if (codexBadge) codexBadge.textContent = enabled ? 'Auto: On' : 'Auto: Off';
+      toast(enabled ? 'Banked resets will be used for Codex when all paid accounts are out' : 'Codex banked resets stay manual');
     } catch (err) {
       autoUseReset.checked = !enabled;
       toast(err.message);

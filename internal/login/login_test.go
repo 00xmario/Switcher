@@ -381,3 +381,161 @@ func TestASignInLeavesAnotherProvidersAlone(t *testing.T) {
 		t.Fatalf("the first sign-in, by its state: %v", err)
 	}
 }
+
+type ownerTestProvider struct {
+	reloginProvider
+	id         string
+	pkce       bool
+	next       int
+	devicePoll func(context.Context) (store.Account, error)
+}
+
+func (p *ownerTestProvider) ID() string { return p.id }
+func (p *ownerTestProvider) LoginStart(context.Context) (provider.LoginInfo, error) {
+	p.next++
+	return provider.LoginInfo{State: fmt.Sprintf("%s-state-%d", p.id, p.next), Kind: "browser", PKCE: p.pkce}, nil
+}
+func (p *ownerTestProvider) DeviceStart(context.Context) (provider.LoginInfo, func(context.Context) (store.Account, error), error) {
+	p.next++
+	return provider.LoginInfo{State: fmt.Sprintf("%s-dev-%d", p.id, p.next), Kind: "device"}, p.devicePoll, nil
+}
+
+func TestPendingLoginCapacityCap(t *testing.T) {
+	m := New(nil)
+	prov := &ownerTestProvider{id: "google"}
+	// Paired device A hits per-device cap without starving the host or device B.
+	for i := 0; i < maxPendingPerDevice; i++ {
+		if _, err := m.StartFor(context.Background(), "dev-a", prov, ""); err != nil {
+			t.Fatalf("dev-a start %d: %v", i, err)
+		}
+	}
+	if _, err := m.StartFor(context.Background(), "dev-a", prov, ""); !errors.Is(err, ErrTooManyPending) {
+		t.Fatalf("dev-a over capacity err = %v, want ErrTooManyPending", err)
+	}
+	// Host still has its full independent quota.
+	for i := 0; i < maxPendingHost; i++ {
+		if _, err := m.Start(context.Background(), prov, ""); err != nil {
+			t.Fatalf("host start %d: %v", i, err)
+		}
+	}
+	if _, err := m.Start(context.Background(), prov, ""); !errors.Is(err, ErrTooManyPending) {
+		t.Fatalf("host over capacity err = %v, want ErrTooManyPending", err)
+	}
+}
+
+func TestOwnerIsolationAndDeviceDiscardCancellation(t *testing.T) {
+	m := New(nil)
+	prov := &ownerTestProvider{id: "claude", pkce: true}
+	hostH, err := m.StartFor(context.Background(), "", prov, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	devAH, err := m.StartFor(context.Background(), "dev-a", prov, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Starting dev-a's PKCE login must not evict the host's pending PKCE login.
+	if _, _, done := m.OutcomeFor("", hostH.State, 0); done {
+		t.Fatal("dev-a start evicted host PKCE login")
+	}
+	// dev-b cannot poll, discard, or complete host/dev-a's login.
+	if _, err, done := m.OutcomeFor("dev-b", hostH.State, 0); !done || !errors.Is(err, ErrUnknown) {
+		t.Fatalf("dev-b poll host = (%v, %v), want ErrUnknown", err, done)
+	}
+	if _, err := m.CompleteUnnamedForOwner(context.Background(), "dev-b", "claude", ""); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("dev-b unnamed callback = %v, want ErrUnknown", err)
+	}
+	m.DiscardFor("dev-b", devAH.State)
+	if _, _, done := m.OutcomeFor("dev-a", devAH.State, 0); done {
+		t.Fatal("dev-b discarded dev-a's login")
+	}
+	// dev-a completes its own unnamed PKCE callback; host's remains intact.
+	if st, err := m.CompleteUnnamedForOwner(context.Background(), "dev-a", "claude", "code-a"); err != nil || st != devAH.State {
+		t.Fatalf("dev-a complete = (%q, %v)", st, err)
+	}
+	if st, err := m.CompleteUnnamedForOwner(context.Background(), "", "claude", "code-host"); err != nil || st != hostH.State {
+		t.Fatalf("host complete = (%q, %v)", st, err)
+	}
+
+	// Discarding a device flow cancels its background poller context.
+	cancelled := make(chan struct{})
+	devProv := &ownerTestProvider{
+		id: "copilot",
+		devicePoll: func(ctx context.Context) (store.Account, error) {
+			<-ctx.Done()
+			close(cancelled)
+			return store.Account{}, ctx.Err()
+		},
+	}
+	dh, err := m.StartDeviceFor(context.Background(), "dev-a", devProv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.DiscardFor("dev-b", dh.State) // wrong owner: must not cancel
+	select {
+	case <-cancelled:
+		t.Fatal("wrong owner cancelled device flow")
+	default:
+	}
+	m.DiscardFor("dev-a", dh.State) // right owner: cancels poller
+	select {
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("DiscardFor did not cancel device flow poller")
+	}
+
+	// Churning failed results on dev-b must never evict the host's completed result.
+	googleProv := &ownerTestProvider{id: "google"}
+	for i := 0; i < maxResultsPaired+maxResultsPerDevice+5; i++ {
+		bh, err := m.StartFor(context.Background(), "dev-b", googleProv, "")
+		if err != nil {
+			t.Fatalf("churn start %d: %v", i, err)
+		}
+		_ = m.CompleteFor(context.Background(), "dev-b", bh.State, "code")
+	}
+	if _, err, done := m.OutcomeFor("", hostH.State, 0); !done || err != nil {
+		t.Fatalf("dev-b result churn evicted host result: (%v, %v)", err, done)
+	}
+
+	// Retrying a PKCE login while at maxPendingPerDevice replaces its own slot cleanly.
+	pkceProv := &ownerTestProvider{id: "codex", pkce: true}
+	if _, err := m.StartFor(context.Background(), "dev-c", pkceProv, ""); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < maxPendingPerDevice-1; i++ {
+		if _, err := m.StartFor(context.Background(), "dev-c", googleProv, ""); err != nil {
+			t.Fatalf("fill dev-c %d: %v", i, err)
+		}
+	}
+	if _, err := m.StartFor(context.Background(), "dev-c", pkceProv, ""); err != nil {
+		t.Fatalf("retrying own PKCE login at capacity failed: %v", err)
+	}
+}
+
+func TestDeviceDiscardRefusedOncePersisting(t *testing.T) {
+	persistStarted := make(chan struct{})
+	releasePersist := make(chan struct{})
+	m := New(func(a *store.Account, _ string) error {
+		close(persistStarted)
+		<-releasePersist
+		return nil
+	})
+	prov := &ownerTestProvider{
+		id: "copilot",
+		devicePoll: func(context.Context) (store.Account, error) {
+			return store.Account{ID: "cop-1", Provider: "copilot", Email: "ok@example.com"}, nil
+		},
+	}
+	h, err := m.StartDeviceFor(context.Background(), "dev-a", prov, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-persistStarted
+	// Discard while persisting must not drop the account or result.
+	m.DiscardFor("dev-a", h.State)
+	close(releasePersist)
+	acc, err, done := m.OutcomeFor("dev-a", h.State, 2*time.Second)
+	if !done || err != nil || acc.Email != "ok@example.com" {
+		t.Fatalf("outcome after persist-time discard = (%+v, %v, %v)", acc, err, done)
+	}
+}

@@ -793,3 +793,140 @@ func TestPairedDevicesSpendResets(t *testing.T) {
 		t.Fatalf("a paired device could not spend a reset on an account with usage left: %d %s", w.Code, w.Body.String())
 	}
 }
+
+type pairedLoginProvider struct {
+	recheckProvider
+}
+
+func (*pairedLoginProvider) ID() string { return "claude" }
+func (*pairedLoginProvider) LoginStart(context.Context) (provider.LoginInfo, error) {
+	return provider.LoginInfo{
+		Kind:  "browser",
+		State: "claude-pkce-state-1",
+		URL:   "https://claude.ai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback",
+		PKCE:  true,
+	}, nil
+}
+func (*pairedLoginProvider) LoginExchange(_ context.Context, state, code string) (store.Account, error) {
+	if code != "valid-code" {
+		return store.Account{}, errors.New("bad code")
+	}
+	return store.Account{
+		ID:       "claude-new1",
+		Provider: "claude",
+		Email:    "added@example.com",
+		Plan:     "claude_max_20x",
+		Token:    store.Token{AccessToken: "fresh-access"},
+	}, nil
+}
+
+// A paired computer can add accounts on the host via browser OAuth:
+// start -> local callback forwarded to host -> poll returns the saved account.
+// Direct callers on the host cannot call /remote/login/callback without pairing.
+func TestPairedDevicesCanSignInAccountsOnHost(t *testing.T) {
+	st := store.New(t.TempDir())
+	p := &pairedLoginProvider{}
+	m, err := proxy.New(st, map[string]provider.Provider{"claude": p}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logins := login.New(func(a *store.Account, reloginTarget string) error {
+		if err := m.ReplaceAccount(*a); err != nil {
+			return err
+		}
+		if m.ActiveID(a.Provider) == "" {
+			return m.Activate(a.ID)
+		}
+		return nil
+	})
+	api := &API{
+		Store: st, Proxy: m, Logins: logins,
+		Providers: map[string]provider.Provider{"claude": p},
+		// Host's own callback port is busy: a paired client must still succeed
+		// because the browser callback lands on the client, not the host.
+		CallbackReady: func(string) error { return errors.New("host callback port busy") },
+	}
+	mux := http.NewServeMux()
+	api.Register(mux)
+
+	// Unpaired direct calls to /remote/login/callback and /remote/login/discard must be rejected with 403.
+	for _, path := range []string{"/remote/login/callback", "/remote/login/discard"} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"provider":"claude","state":"x","code":"valid-code"}`))
+		req.Header.Set("Content-Type", "application/json")
+		mux.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("unpaired %s = %d, want 403", path, w.Code)
+		}
+	}
+
+	host, err := remote.NewHost(t.TempDir(), 0, mux)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.Quiet = true
+	t.Cleanup(host.Close)
+	if err := host.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	pairClient := func(name string) *remote.Client {
+		code, err := host.NewPairingCode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cl := remote.NewClient(t.TempDir(), "")
+		if _, err := cl.Connect(context.Background(), "127.0.0.1", host.Status().Port, code.Code, name); err != nil {
+			t.Fatal(err)
+		}
+		return cl
+	}
+	client := pairClient("Laptop A")
+	clientB := pairClient("Laptop B")
+	through := client.Middleware(func(*http.Request) map[string]any { return nil }, http.NotFoundHandler())
+	throughB := clientB.Middleware(func(*http.Request) map[string]any { return nil }, http.NotFoundHandler())
+
+	// Start login from paired client A.
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"provider":"claude"}`))
+	req.Header.Set("Content-Type", "application/json")
+	through.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("paired login start = %d: %s", w.Code, w.Body.String())
+	}
+	var started struct {
+		State string `json:"state"`
+		URL   string `json:"url"`
+		Kind  string `json:"kind"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil || started.State != "claude-pkce-state-1" || started.Kind != "browser" {
+		t.Fatalf("unexpected start response: %v %+v", err, started)
+	}
+
+	// Paired client B must NOT learn client A's state, discard it, or poll it.
+	if leakedState, err := clientB.CompleteLogin(context.Background(), "claude", "", ""); err == nil || leakedState != "" {
+		t.Fatalf("client B leaked client A's state: (%q, %v)", leakedState, err)
+	}
+	w = httptest.NewRecorder()
+	throughB.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/login/"+started.State, nil))
+	if !strings.Contains(w.Body.String(), `"status":"finished"`) {
+		t.Fatalf("client B polled client A's login: %d %s", w.Code, w.Body.String())
+	}
+
+	// Complete via client A's local callback forwarder (unnamed PKCE callback).
+	state, err := client.CompleteLogin(context.Background(), "claude", "", "valid-code")
+	if err != nil || state != "claude-pkce-state-1" {
+		t.Fatalf("CompleteLogin = (%q, %v)", state, err)
+	}
+
+	// Poll from paired client A returns done with the saved account.
+	w = httptest.NewRecorder()
+	through.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/login/"+started.State, nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"done"`) || !strings.Contains(w.Body.String(), "added@example.com") {
+		t.Fatalf("paired login poll = %d: %s", w.Code, w.Body.String())
+	}
+	// Verify account was saved on the host.
+	saved, err := st.List()
+	if err != nil || len(saved) != 1 || saved[0].Email != "added@example.com" {
+		t.Fatalf("host store = %+v (err=%v)", saved, err)
+	}
+}
