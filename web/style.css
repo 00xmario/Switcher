@@ -2710,7 +2710,7 @@ html[data-effective-theme="dark"] { --mark-knob: #f4fff8; }
 .lay-option[aria-checked="true"]::after { top: auto; bottom: 12px; }
 @media (min-width: 641px) { .account-list:not(.compact-grid):not(.merged-list) .who .meta:has(*) + .account-health::before { content: "·"; margin-right: 6px; color: var(--faint); } }
 /* Numbers right-aligned in their own column, so "left" lines up. */
-.qrow .win-pct { display: grid; grid-template-columns: 62px auto; align-items: baseline; column-gap: 0; }
+.qrow .win-pct { display: grid; grid-template-columns: minmax(4.3ch, max-content) auto; align-items: baseline; column-gap: 0; }
 .qrow .win-pct strong { font-weight: 700; text-align: right; }
 @media (max-width: 520px) { .qrow .win-pct { grid-template-columns: auto auto; } }
 .qrow > .reset-badge { color: color-mix(in srgb, var(--text) 72%, transparent); }
@@ -3034,3 +3034,7 @@ html[data-effective-theme="dark"] { --mark-knob: #f4fff8; }
 .tile-ink > svg { width: 17px !important; height: 17px !important; }
 .tile-ink.is-large > svg { width: 28px !important; height: 28px !important; }
 .ag-status-logo svg { color: inherit; }
+
+/* "100%" is wider than a fixed column in SF Pro: size it by the digits so "left" never overlaps. */
+.qrow .win-pct { min-width: 0; }
+.qrow .win-pct strong { white-space: nowrap; }
