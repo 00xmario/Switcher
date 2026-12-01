@@ -541,7 +541,7 @@ function limitMetaHTML(account) {
   const limit = limitOf(account);
   if (!limit) return '';
   return account.at_limit === true
-    ? `<span class="routing-warning" title="This account reached its usage limit, so Switcher uses another account when one has room">At its ${limit}% limit</span>`
+    ? `<span class="routing-warning" title="This account reached its usage limit, so Switcher uses another account when one has room">Reserve reached · keeps ${limit}%</span>`
     : `<span class="limit-note" title="Switcher moves to another account at ${limit}% left">Keeps ${limit}%</span>`;
 }
 
@@ -646,31 +646,40 @@ function endDateDialog(account) {
   });
 }
 
-// quotaLevel colours a window by what is left: amber at 20% or less, red
-// at 5% or less, otherwise the provider's own colour.
+// quotaLevel colours a window by what is left: amber at 25% or less, red
+// at 10% or less, otherwise the provider's own colour.
 function quotaLevel(left) {
-  return left <= 5 ? 'is-empty' : left <= 20 ? 'is-low' : '';
+  return left <= 10 ? 'is-empty' : left <= 25 ? 'is-low' : '';
 }
 
 // windowHTML is one quota window as a single row: its name, a bar in the
 // provider's colour, what is left, and when it resets. Each fact shows once;
 // the exact reset time is in the tooltip.
 function windowHTML(win, providerID, limit = 0, label = win.label) {
+  label = windowName(label);
   const left = Math.max(0, Math.min(100, 100 - win.used_percent));
   const remaining = fmtRemaining(win.resets_at);
   const exact = remaining ? resetTime(win.resets_at) : null;
   const color = PROVIDER_BAR_COLORS[providerID] || 'var(--text)';
   const fill = left > 0 ? `<div class="fill" style="width:${left}%"></div>` : '';
+  const hatch = left < 100 ? `<div class="hatch" style="width:${100 - left}%"></div>` : '';
   const reset = exact
-    ? `<time class="reset-badge" datetime="${exact.iso}" title="${escapeHTML(exact.title)}">${escapeHTML(remaining)}</time>`
-    : `<span class="reset-badge" title="${escapeHTML(unknownResetText(win.resets_at))}">—</span>`;
+    ? `<time class="reset-badge" datetime="${exact.iso}" title="${escapeHTML(exact.title)}"><span class="reset-word">resets </span>in ${escapeHTML(remaining)}</time>`
+    : `<span class="reset-badge is-unknown" title="${escapeHTML(unknownResetText(win.resets_at))}">—</span>`;
+  const soon = exact && win.resets_at - Date.now() / 1000 < 3600 ? ' resets-soon' : '';
   return `
-    <div class="qrow ${quotaLevel(left)}" data-quota-window="${escapeHTML(win.label)}" style="--q:${color}">
+    <div class="qrow ${quotaLevel(left)}${soon}" data-quota-window="${escapeHTML(win.label)}" style="--provider-color:${color}">
       <div class="win-label">${escapeHTML(label)}</div>
-      <div class="win-bar"><div class="bar" role="progressbar" aria-label="${escapeHTML(label)} quota remaining" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${left}">${fill}${limitZoneHTML(win, limit)}</div></div>
-      <div class="win-pct ${left <= 20 ? 'low-quota' : ''}">${left}%<span>left</span></div>
+      <div class="win-pct ${left <= 20 ? 'low-quota' : ''}"><strong>${left}%</strong><span>left</span></div>
+      <div class="win-bar"><div class="bar" role="progressbar" aria-label="${escapeHTML(label)} quota remaining" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${left}">${fill}${hatch}${limitZoneHTML(win, limit)}</div></div>
       ${reset}
     </div>`;
+}
+
+// windowName spells window names one way across providers: "5 hour"
+// (Codex) reads "5-hour", as Claude's and Antigravity's do.
+function windowName(label) {
+  return String(label).replace(/\b(\d+) (hour|day)\b/g, '$1-$2');
 }
 
 // OTHER_MODELS_PREFIX marks Antigravity's Claude and GPT windows ("C/G
@@ -697,7 +706,11 @@ function windowsHTML(account) {
     if (!row) rows.push(row = { name });
     row[others.includes(w) ? 'other' : 'gemini'] = w;
   }
-  const cell = (w, group, name) => w ? windowHTML(w, account.provider, account.usage_limit, `${group} · ${name}`) : '<div class="qrow qrow-empty"></div>';
+  const cell = (w, group, name) => w
+    ? windowHTML(w, account.provider, account.usage_limit, name)
+      .replace('class="qrow ', `class="qrow ${group === 'Gemini' ? 'is-gemini' : 'is-other'} `)
+      .replace(`aria-label="${escapeHTML(name)} quota`, `aria-label="${escapeHTML(group)} ${escapeHTML(name)} quota`)
+    : '<div class="qrow qrow-empty"></div>';
   return `<div class="windows quota-grid">
     <div class="qg-head"></div><div class="qg-head">Gemini</div><div class="qg-head">Claude &amp; GPT</div>
     ${rows.map(r => `<div class="qg-label">${escapeHTML(r.name)}</div>${cell(r.gemini, 'Gemini', r.name)}${cell(r.other, 'Claude & GPT', r.name)}`).join('')}
@@ -738,7 +751,7 @@ function accountHTML(account) {
             ${limitMetaHTML(account)}${endingMetaHTML(account)}
             ${bankedBadgeHTML(account)}
           </div>
-          <div class="account-health ${escapeHTML(health.condition)}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(accountHealthText(account, health))}</div>
+          <div class="account-health ${escapeHTML(health.condition)}${isFresh(account, health) ? ' is-fresh' : ''}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(accountHealthText(account, health))}</div>
         </div>
         <div class="actions">
           ${isActive || localAGY ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''} ${account.native_switch_available ? 'title="Switch Claude Code’s native login and Switcher’s Claude proxy"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
@@ -998,6 +1011,14 @@ function freshnessText(health) {
   return `Updated ${Math.floor(minutes / 60)}h ago`;
 }
 
+// isFresh says an account's usage is current and under ten minutes old:
+// the expanded card then shows no status line at all.
+function isFresh(account, health) {
+  if (isLocalAGY(account) || health?.condition !== 'usage_current') return false;
+  const at = Number(health.last_usage_success) || 0;
+  return !at || Date.now() / 1000 - at < 600;
+}
+
 function accountHealthText(account, health) {
   if (!isLocalAGY(account)) return health?.condition === 'usage_current' ? freshnessText(health) : healthText(health);
   if ((typeof agLocalSyncPending !== 'undefined' && agLocalSyncPending) || data.antigravity_local?.syncing === true) {
@@ -1011,7 +1032,7 @@ function accountHealthText(account, health) {
     if (mins >= 60) return `Last synced via agy · ${Math.floor(mins / 60)}h ago`;
     return mins > 0 ? `Last synced via agy · ${mins}m ago` : 'Last synced via agy';
   }
-  return 'Synced locally via agy';
+  return health?.last_usage_success ? freshnessText(health).replace('Updated', 'Synced') : 'Synced locally via agy';
 }
 
 function accountIdentityHTML(account, active) {
@@ -1027,7 +1048,7 @@ function accountIdentityHTML(account, active) {
     : active ? badge('Active', 'active-status') : '';
   return `<div class="identity-line">
     <div class="email" tabindex="0">${escapeHTML(account.email)}</div>
-    ${indicators || '<span class="account-state">Idle</span>'}
+    ${indicators}
   </div>`;
 }
 
@@ -1036,7 +1057,7 @@ function accountIdentityHTML(account, active) {
 // switch Switcher's proxy.
 function useLabel(account) {
   if (account.app_login_available) return 'Use in Antigravity';
-  return account.native_switch_available ? 'Use in Claude Code' : 'Use this account';
+  return account.native_switch_available ? 'Use in Claude Code' : `Use in ${PROVIDER_NAMES[account.provider] || 'Switcher'}`;
 }
 
 function accountIsSelected(account) {
@@ -1317,7 +1338,7 @@ function render() {
     .filter(id => !(data.hidden || []).includes(id));
   document.getElementById('update-slot').innerHTML = updateBannerHTML() + remoteBannerHTML();
   const versionBadge = document.querySelector('.brand-version');
-  if (versionBadge && data.version) versionBadge.textContent = `(v${data.version})`;
+  if (versionBadge && data.version) versionBadge.textContent = `v${data.version}`;
   if (typeof settingsWaitingForState !== 'undefined' && settingsWaitingForState && data.version && typeof settingsPage !== 'undefined' && !settingsPage.hidden) renderSettings();
   let html = '';
   order.forEach((providerID) => {

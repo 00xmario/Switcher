@@ -26,8 +26,8 @@ export const ICONS = {
 
 // tone tints each section's header glow and hero; group heads the nav.
 export const SECTIONS = [
-  { id: 'general', group: 'Accounts', title: 'General', sub: 'Theme, account layout, startup and the menu bar.', tile: 'slate', icon: 'sliders', tone: '#8d97a8' },
-  { id: 'switching', group: 'Accounts', title: 'Switching', sub: 'Automatic failover, banked resets, usage reserves, Claude Code and Antigravity.', tile: 'brand', icon: 'mark', tone: '#43dc8d' },
+  { id: 'general', group: 'App', title: 'General', sub: 'Theme, account layout, startup and the menu bar.', tile: 'slate', icon: 'sliders', tone: '#8d97a8' },
+  { id: 'switching', group: 'App', title: 'Switching', sub: 'Automatic failover, banked resets, usage reserves, Claude Code and Antigravity.', tile: 'brand', icon: 'mark', tone: '#43dc8d' },
   { id: 'desktop', group: 'Connect', title: 'Claude Desktop', sub: 'An account per Desktop conversation.', tile: 'clay', icon: 'desktop', tone: '#e8916f' },
   { id: 'sharing', group: 'Connect', title: 'Share between Macs', sub: 'One Mac keeps the accounts; your other Macs use them.', tile: 'blue', icon: 'macs', tone: '#55a0ff' },
   { id: 'phone', group: 'Connect', title: 'Phone', sub: 'Usage, switching and banked resets in your pocket.', tile: 'teal', icon: 'phone', tone: '#34c9a6' },
@@ -225,7 +225,7 @@ export function antigravityModeHTML(agLocal = {}, oauthCount = 0, logo = '', hos
     syncText = mins < 1 ? 'Synced just now' : mins < 60 ? `Synced ${mins}m ago` : `Synced ${Math.floor(mins / 60)}h ago`;
   }
   const hookLabel = hookInstalled
-    ? 'statusLine hook connected'
+    ? 'agy status line connected'
     : customHook
       ? 'Custom statusLine kept intact'
       : enabled
@@ -266,16 +266,16 @@ export function antigravityModeHTML(agLocal = {}, oauthCount = 0, logo = '', hos
         <span class="ag-mode-head">
           <span class="ag-mode-icon">${ICONS.shield}</span>
           <strong>Safe local</strong>
-          <span class="ag-mode-pill is-safe">Recommended · Zero OAuth</span>
         </span>
+        <span class="ag-mode-pill is-safe">Recommended · Zero OAuth</span>
         <span class="ag-mode-copy">Reads <code>agy</code> ${where}. Never signs in to Google.</span>
       </button>
       <button type="button" class="ag-mode-option is-oauth" role="radio" aria-checked="${mode === 'oauth'}" data-ag-mode="oauth">
         <span class="ag-mode-head">
           <span class="ag-mode-icon">${ICONS.key}</span>
           <strong>Direct OAuth</strong>
-          <span class="ag-mode-pill is-warn">ToS risk · Multi-account</span>
         </span>
+        <span class="ag-mode-pill is-warn">ToS risk · Multi-account</span>
         <span class="ag-mode-copy">Several accounts and <b>Use in Antigravity</b>, through Google.</span>
       </button>
     </div>

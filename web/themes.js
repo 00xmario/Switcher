@@ -6,8 +6,8 @@ const providerNames = { codex: 'Codex', claude: 'Claude', grok: 'Grok', opencode
 const bars = colors => Object.fromEntries(THEME_PROVIDERS.map((id, i) => [id, colors[i]]));
 export const THEME_PRESETS = [
   { id: 'graphite', name: 'Graphite', description: 'Cool charcoal, quiet mint', corners: 'soft', buttons: 'outline',
-    light: { page: '#f5f6f8', surface: '#ffffff', accent: '#267653', bars: bars(['#368361', '#b76b4c', '#626c7c', '#478887', '#567c63', '#5279b8', '#6c7999']) },
-    dark: { page: '#101318', surface: '#1a1f26', accent: '#7bd1a6', bars: bars(['#73bd99', '#df9e80', '#a8b3c6', '#74bcb9', '#9ac096', '#89b0ed', '#a2b3dc']) } },
+    light: { page: '#f5f6f8', surface: '#ffffff', accent: '#267653', bars: bars(['#368361', '#b76b4c', '#626c7c', '#478887', '#6a64c4', '#5279b8', '#6c7999']) },
+    dark: { page: '#101318', surface: '#1a1f26', accent: '#7bd1a6', bars: bars(['#73bd99', '#df9e80', '#a8b3c6', '#74bcb9', '#a7a2f2', '#89b0ed', '#a2b3dc']) } },
   { id: 'tide', name: 'Tide', description: 'Deep blue, clean edges', corners: 'round', buttons: 'filled',
     light: { page: '#f0f5fb', surface: '#ffffff', accent: '#285d9c', bars: bars(['#477dbd', '#b2795d', '#677e9d', '#358a98', '#43896f', '#607fc3', '#587baf']) },
     dark: { page: '#0c1623', surface: '#142336', accent: '#83b9ef', bars: bars(['#82b4ee', '#e0b093', '#a4b9d5', '#6fc2d1', '#80c8ac', '#a3b3f0', '#83b1ce']) } },

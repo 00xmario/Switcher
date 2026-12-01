@@ -48,7 +48,7 @@ test('Antigravity mode chooser clearly compares Safe local and Direct OAuth and 
   assert.match(local, /aria-checked="true" data-ag-mode="local"/);
   assert.match(local, /aria-checked="false" data-ag-mode="oauth"/);
   assert.match(local, /Recommended · Zero OAuth[\s\S]*ToS risk · Multi-account/);
-  assert.match(local, /statusLine hook connected · Synced 2m ago/);
+  assert.match(local, /agy status line connected · Synced 2m ago/);
   assert.match(local, /data-ag-local-toggle="off"[^>]*>Disconnect</);
   assert.match(local, /1 saved Direct OAuth account is paused/);
 

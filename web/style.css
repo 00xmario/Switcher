@@ -558,45 +558,54 @@ html[data-theme="dark"] .menu-logo.monochrome img { filter: invert(1); }
 .windows:has(> .qrow), .quota-grid { row-gap: 2px; margin-top: 12px; }
 .qrow {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) 92px 64px;
+  --q: var(--provider-color);
+  grid-template-columns: 96px 112px minmax(0, 1fr) 118px;
   align-items: center;
-  gap: 16px;
-  min-height: 34px;
+  gap: 18px;
+  min-height: 44px;
 }
-.qrow .win-label { margin: 0; color: var(--dim); font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qrow .win-bar { position: relative; height: 8px; flex: none; }
-.qrow .bar { position: absolute; inset: 0; border-radius: 99px; background: color-mix(in srgb, var(--q) 14%, var(--muted)); overflow: hidden; }
-.qrow .fill {
-  position: absolute; inset: 0 auto 0 0; border-radius: 99px; opacity: 1;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--q) 70%, var(--surface)), var(--q));
-  box-shadow: 0 0 12px color-mix(in srgb, var(--q) 35%, transparent);
-  transition: width .6s cubic-bezier(.2, .8, .2, 1);
-}
-.qrow .limit-zone { border-radius: 99px 0 0 99px; }
+.qrow .win-label { margin: 0; color: var(--text); font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qrow .win-pct { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.03em; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.qrow .win-pct span { margin-left: 5px; font-size: 13px; font-weight: 500; color: var(--dim); letter-spacing: 0; }
+.qrow .limit-zone { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--text) 10%, transparent) 0 2px, transparent 2px 4px); }
+.qrow.is-empty .win-pct { color: var(--danger); }
+.qrow.is-low .win-pct { color: var(--warn); }
+/* The bar as before: the remaining share in the provider's colour at 35%,
+   the spent share hatched in the same colour, the reset inside its end. */
+.qrow .win-bar { position: relative; height: 32px; flex: none; }
+.qrow .bar { position: absolute; inset: 0; border-radius: 9px; background: var(--muted); overflow: hidden; }
+.qrow .fill { position: absolute; inset: 0 auto 0 0; border-radius: 9px; opacity: .62; background-color: var(--q); transition: width .6s cubic-bezier(.2, .8, .2, 1); }
+.qrow .hatch { position: absolute; inset: 0 0 0 auto; opacity: .13; color: var(--q); background-image: repeating-linear-gradient(135deg, currentColor 0 1px, transparent 1px 5px); }
 .qrow.is-low { --q: var(--warn); }
 .qrow.is-empty { --q: var(--danger); }
-.qrow .win-pct { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.02em; line-height: 1; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.qrow .win-pct span { margin-left: 4px; font-size: 12px; font-weight: 450; color: var(--dim); letter-spacing: 0; }
-.qrow.is-empty .win-pct { color: var(--danger); }
-.qrow .reset-badge { color: var(--dim); font-size: 12px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: default; }
-.qrow .reset-badge::before { content: '↻ '; color: var(--faint); }
+.qrow > .reset-badge { color: var(--dim); font-size: 13px; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: default; }
+
 @media (prefers-reduced-motion: reduce) { .qrow .fill { transition: none; } }
 
 /* Antigravity: a Gemini column and a Claude & GPT column, a row per window. */
-.quota-grid { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1fr); column-gap: 26px; align-items: center; }
+.quota-grid { display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1fr); column-gap: 18px; align-items: center; }
 .qg-head { padding-bottom: 2px; color: var(--faint); font-size: 11px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; }
-.qg-label { color: var(--dim); font-size: 13px; font-weight: 550; white-space: nowrap; }
-.quota-grid .qrow { grid-template-columns: minmax(0, 1fr) 84px 58px; gap: 12px; }
+.qg-label { color: var(--text); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.quota-grid .qrow { grid-template-columns: 96px minmax(0, 1fr) 108px; gap: 12px; }
+.quota-grid .qrow + .qrow, .quota-grid .qrow-empty + .qrow { margin-left: 14px; }
 .quota-grid .qrow .win-label { display: none; }
 @media (max-width: 760px) {
   .quota-grid { grid-template-columns: minmax(0, 1fr); }
-  .qg-head, .qg-label, .qrow-empty { display: none; }
-  .quota-grid .qrow { grid-template-columns: 150px minmax(0, 1fr) 84px 58px; gap: 14px; }
+  .qg-label, .qrow-empty, .qg-head:first-child { display: none; }
+  /* On one column: the Gemini rows under their heading, then Claude & GPT. */
+  .qg-head { order: 0; padding: 6px 0 0; }
+  .qg-head:nth-child(3) { order: 2; padding-top: 12px; }
+  .quota-grid .qrow.is-gemini { order: 1; }
+  .quota-grid .qrow.is-other { order: 3; }
+  .quota-grid .qrow { grid-template-columns: 96px 112px minmax(0, 1fr) 118px; gap: 18px; }
+  .quota-grid .qrow + .qrow { margin-left: 0; }
   .quota-grid .qrow .win-label { display: block; }
 }
 @media (max-width: 520px) {
-  .qrow, .quota-grid .qrow { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; padding: 4px 0; }
-  .qrow .win-bar { grid-column: 1 / -1; grid-row: 2; }
+  .qrow, .quota-grid .qrow { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; padding: 3px 0; min-height: 0; }
+  .qrow > .reset-badge { font-size: 12px; text-align: right; }
+  .qrow .win-pct { font-size: 22px; }
+  .qrow .win-bar { grid-column: 1 / -1; grid-row: 2; height: 26px; }
 }
 
 /* Plan, notes and freshness share one line under the email. */
@@ -2614,3 +2623,151 @@ html[data-effective-theme="dark"] { --mark-knob: #f4fff8; }
   .account-list:not(.compact-grid) .account-head:not(:has(.actions .use)) { position: relative; padding-right: 84px; }
   .account-list:not(.compact-grid) .account-head .actions:not(:has(.use)) { position: absolute; top: -4px; right: 0; width: auto; }
 }
+
+/* Account states read alike: one pill shape, coloured by state. */
+.account-badge.proxy-status { border: 1px solid var(--border); background: transparent; }
+.account-state { display: inline-flex; align-items: center; padding: 0 9px; border: 1px solid var(--border); border-radius: 99px; color: var(--dim); font-size: 11.5px; font-weight: 600; line-height: 19px; }
+/* Facts on the plan line are separated by a dot. */
+.account-list:not(.compact-grid) .who .meta > * + *::before { content: '·'; margin-right: 6px; color: var(--faint); }
+.account-list:not(.compact-grid):not(.merged-list) .account-health .health-mark { display: none; }
+.account-list:not(.compact-grid):not(.merged-list) .account-health.needs_relogin .health-mark, .account-list:not(.compact-grid):not(.merged-list) .account-health.usage_stale .health-mark { display: inline-block; }
+.who .meta .banked { margin-left: 0; }
+/* The switch button matches the icon buttons beside it. */
+.account-head .actions .use { height: 36px; padding: 0 14px; font-size: 13.5px; font-weight: 600; }
+.account-head .actions .use:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.br-rule.is-off .br-meter { opacity: 0; }
+.who .meta > .banked::before { content: none !important; }
+
+/* Every provider header puts its actions on the right. */
+.provider-head .provider-mode-pill { margin-left: auto; }
+.provider-head .provider-mode-pill + .add-provider { margin-left: 8px; }
+.provider-head .count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--surface-2); color: var(--dim); font-size: 11.5px; font-weight: 650; }
+/* A chosen layout shows the same check as a chosen theme. */
+.lay-option { position: relative; }
+.lay-option[aria-checked="true"]::after { content: '✓'; position: absolute; top: 10px; right: 12px; color: var(--accent); font-size: 13px; font-weight: 700; }
+/* Recommended is a quiet word; only the risk keeps a coloured pill. */
+.ag-mode-pill.is-safe { background: transparent; border-color: transparent; padding-inline: 0; color: var(--dim); font-weight: 600; }
+
+/* The account in use: a stronger rail and wash. */
+.account-list:not(.compact-grid) .account.active { box-shadow: inset 4px 0 0 var(--accent); background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 12%, var(--surface)) 0%, var(--surface) 75%); }
+/* Light mode: fills dense enough to read against white. */
+:root[data-effective-theme="light"] .qrow .fill { opacity: .85; }
+:root[data-effective-theme="light"] .qrow .hatch { opacity: .16; }
+/* Icon buttons share one size. */
+.provider-tools button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; font-size: 16px; }
+:is(.account-head .actions, .compact-card-head) .account-menu-trigger, .account-head .actions .recheck-btn { width: 34px; height: 34px; }
+.account-head .actions .use { height: 34px; }
+.provider-head .count { border: 1px solid var(--border); }
+/* Explainer labels are words, not buttons. */
+.br-badge { background: transparent !important; border: 0 !important; padding: 0 !important; color: var(--dim) !important; font-weight: 600; }
+/* The mode cards show which one is chosen with a radio dot. */
+.ag-mode-option .ag-mode-head::before { content: ''; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border-strong); box-sizing: border-box; }
+.ag-mode-option[aria-checked="true"] .ag-mode-head::before { border: 4px solid var(--accent); }
+.ag-mode-option.is-oauth[aria-checked="true"] .ag-mode-head::before { border-color: var(--warn); }
+
+/* Antigravity: two labelled groups, Gemini then Claude & GPT, on the same
+   columns as every other card so bar lengths compare across cards. */
+.quota-grid { grid-template-columns: minmax(0, 1fr); }
+.quota-grid .qg-label, .quota-grid .qrow-empty, .quota-grid .qg-head:first-child { display: none; }
+.quota-grid .qg-head { order: 0; padding: 4px 0 2px; font-size: 11px; color: var(--dim); }
+.quota-grid .qg-head:nth-child(3) { order: 2; padding-top: 12px; }
+.quota-grid .qrow.is-gemini { order: 1; }
+.quota-grid .qrow.is-other { order: 3; }
+.quota-grid .qrow { grid-template-columns: 96px 112px minmax(0, 1fr) 118px; gap: 18px; margin-left: 0 !important; }
+.quota-grid .qrow .win-label { display: block; }
+@media (max-width: 520px) { .quota-grid .qrow { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; } }
+/* "left" once per account: later rows keep its room so numbers align. */
+.qrow .win-pct span { font-size: 11.5px; color: var(--faint); }
+/* Fresh usage needs no note; only stale or failing usage speaks up. */
+.account-list:not(.compact-grid) .account-health.is-fresh { display: none; }
+/* A low bar fills denser than a healthy one, so it stands apart. */
+.qrow.is-low .fill, .qrow.is-empty .fill { opacity: .9; }
+:root[data-effective-theme="light"] .qrow .hatch { opacity: .1; }
+.provider-head .count { color: var(--text); }
+@media (max-width: 640px) { .account-list:not(.compact-grid) .account-head .actions:has(.use) { justify-content: flex-end; } }
+/* Explainer cards in Settings are flat text, not buttons. */
+.set-mode-tile, .br-rule { background: transparent !important; box-shadow: none !important; }
+.set-mode-pill { background: transparent !important; border: 0 !important; padding: 0 !important; color: var(--dim) !important; }
+.ag-mode-head { flex-wrap: nowrap; }
+.ag-mode-pill { margin-left: auto; }
+#antigravity-mode-body > .set-foot { margin: 14px 2px 2px; }
+
+/* Refresh shows on the card under the pointer (always on touch screens and
+   while it runs or has focus), so a page of accounts isn't a wall of buttons. */
+@media (hover: hover) {
+  .account-list:not(.compact-grid) .account .recheck-btn { opacity: 0; transition: opacity .15s ease; }
+  .account-list:not(.compact-grid) .account:hover .recheck-btn,
+  .account-list:not(.compact-grid) .account:focus-within .recheck-btn,
+  .account-list:not(.compact-grid) .account .recheck-btn.busy { opacity: 1; }
+}
+/* A window nearly out tints its row, and its reset time is the news. */
+.qrow.is-empty { background: color-mix(in srgb, var(--danger) 8%, transparent); border-radius: 10px; margin: 0 -10px; padding: 0 10px; }
+.qrow.is-empty > .reset-badge { color: var(--danger); }
+@media (max-width: 520px) { .qrow.is-empty { padding: 3px 10px; } }
+.account-badge { font-size: 12px; line-height: 21px; }
+.who .meta .banked { font-size: 12px; padding: 3px 8px; }
+.ag-mode-segmented .ag-mode-pill { margin-left: 0; width: fit-content; }
+.lay-option[aria-checked="true"]::after { top: auto; bottom: 12px; }
+@media (min-width: 641px) { .account-list:not(.compact-grid):not(.merged-list) .who .meta:has(*) + .account-health::before { content: "·"; margin-right: 6px; color: var(--faint); } }
+/* Numbers right-aligned in their own column, so "left" lines up. */
+.qrow .win-pct { display: grid; grid-template-columns: 62px auto; align-items: baseline; column-gap: 0; }
+.qrow .win-pct strong { font-weight: 700; text-align: right; }
+@media (max-width: 520px) { .qrow .win-pct { grid-template-columns: auto auto; } }
+.qrow > .reset-badge { color: color-mix(in srgb, var(--text) 72%, transparent); }
+.qrow.is-empty > .reset-badge { color: var(--danger); }
+:root[data-effective-theme="dark"] .qrow .fill { opacity: .74; }
+:root[data-effective-theme="dark"] .qrow.is-low .fill, :root[data-effective-theme="dark"] .qrow.is-empty .fill { opacity: .9; }
+/* Card menus are quiet until needed. */
+.account-list:not(.compact-grid) .account-head .actions .account-menu-trigger { border-color: transparent; background: transparent; }
+.account-list:not(.compact-grid) .account-head .actions .account-menu-trigger:hover, .account-list:not(.compact-grid) .account-head .actions .account-menu-trigger:focus-visible, .account-list:not(.compact-grid) .account-head .actions .account-menu-trigger[aria-expanded="true"] { border-color: var(--border-strong); }
+/* Green means "in use"; the switch button is neutral until hovered. */
+.account-head .actions .use { border-color: var(--border-strong); color: var(--text); background: var(--surface); }
+.account-head .actions .use:hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+/* Round 8: slimmer bars (still the thick hatched style), clearer reserve,
+   readable supporting text, a true amber in light mode. */
+.qrow { min-height: 40px; }
+.qrow .win-bar { height: 26px; }
+.qrow .bar, .qrow .fill { border-radius: 8px; }
+.qrow .win-pct span { font-size: 12px; color: var(--dim); }
+/* The kept share: the bar dims under it, with a solid line where Switcher moves on. */
+.qrow .limit-zone { background: color-mix(in srgb, var(--bg) 28%, transparent); border-right: 2px solid color-mix(in srgb, var(--text) 75%, transparent); z-index: 1; }
+:root[data-effective-theme="light"] .qrow.is-low { --q: #d97706; }
+:root[data-effective-theme="light"] .qrow.is-low .win-pct, :root[data-effective-theme="light"] .low-quota { color: #b45309; }
+/* Round 9: warnings are the strongest thing on the page. */
+.qrow.is-low .fill, .qrow.is-empty .fill { opacity: 1 !important; }
+.qrow.is-low .limit-zone, .qrow.is-empty .limit-zone { background: transparent; }
+.qrow.is-low .win-label::before, .qrow.is-empty .win-label::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; vertical-align: 1px; background: var(--q); box-shadow: 0 0 0 3px color-mix(in srgb, var(--q) 22%, transparent); }
+.account-list .who .meta .routing-warning { color: var(--danger); }
+.switch-wrap input:checked + .switch-visual { box-shadow: none; }
+.qrow .win-label { position: relative; overflow: visible; }
+.qrow.is-low .win-label::before, .qrow.is-empty .win-label::before { position: absolute; left: -14px; top: 50%; margin: -3.5px 0 0; }
+/* Round 10: a low window keeps its provider colour; the row says "low"
+   with an amber tint, as a nearly empty one does in red. */
+.qrow.is-low { --q: var(--provider-color) !important; background: color-mix(in srgb, var(--warn) 9%, transparent); border-radius: 10px; margin: 0 -10px; padding: 0 10px; }
+.qrow.is-low .fill { opacity: .74 !important; }
+:root[data-effective-theme="light"] .qrow.is-low .fill { opacity: .85 !important; }
+.qrow.is-low .win-label::before { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
+.qrow.is-low > .reset-badge { color: var(--warn); }
+@media (max-width: 520px) { .qrow.is-low { padding: 3px 10px; } }
+/* A reset within the hour is news. */
+.qrow.resets-soon > .reset-badge { color: var(--text); font-weight: 600; }
+/* Drag handles appear on hover. */
+@media (hover: hover) { .provider-head .drag-grip { opacity: 0; transition: opacity .15s ease; } .provider-head:hover .drag-grip { opacity: 1; } }
+/* Round 11: one way to show state. Bars always keep the provider colour;
+   the number, reset time and a row tint say low (amber) or nearly out (red). */
+.qrow.is-empty { --q: var(--provider-color) !important; }
+.qrow.is-empty .fill { opacity: .74 !important; }
+:root[data-effective-theme="light"] .qrow.is-empty .fill { opacity: .85 !important; }
+.qrow.is-low .win-label::before, .qrow.is-empty .win-label::before { content: none; }
+.qrow.is-low, .qrow.is-empty { margin: 0 -12px; padding: 0 12px; }
+/* Drag handles sit outside the column, so icons line up with the cards. */
+.provider-head { position: relative; }
+.provider-head .drag-grip { position: absolute; left: -22px; top: 50%; transform: translateY(-50%); }
+/* The switch button sits next to the menu; refresh goes before it. */
+.account-head .actions .recheck-btn { order: -1; }
+.provider-head { padding-left: 22px; }
+.provider-head .drag-grip { left: 2px; }
+@media (max-width: 520px) { .provider-head { padding-left: 17px; } .provider-head .drag-grip { display: none; } }
+/* Light mode: nearly out is a true red, distinct from amber and terracotta. */
+:root[data-effective-theme="light"] .qrow.is-empty .win-pct, :root[data-effective-theme="light"] .qrow.is-empty > .reset-badge { color: #c62828; }
+:root[data-effective-theme="light"] .qrow.is-empty { background: #fdecec; }

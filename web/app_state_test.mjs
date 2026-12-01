@@ -478,7 +478,7 @@ console.log('State ordering and fast Recheck reconciliation: OK');
     /menu-usage-limit/, 'no weekly or monthly window: nothing to limit');
   const card = accountContext.accountHTML({ id: 'kept-id', provider: 'codex', email: 'k@example.com', plan: 'pro', usage_limit: 20, at_limit: true,
     health: { condition: 'usage_current' }, usage: weekly });
-  assert.match(card, /<span class="routing-warning"[^>]*>At its 20% limit<\/span>/);
+  assert.match(card, /<span class="routing-warning"[^>]*>Reserve reached · keeps 20%<\/span>/);
   assert.match(accountContext.accountHTML({ id: 'kept-id', provider: 'codex', email: 'k@example.com', usage_limit: 20, health: {}, usage: weekly }),
     /<span class="limit-note"[^>]*>Keeps 20%<\/span>/);
   const bar = hover.windowHTML({ label: 'Weekly', used_percent: 50, resets_at: null }, 'fake', 20);
