@@ -3029,3 +3029,8 @@ html[data-effective-theme="dark"] { --mark-knob: #f4fff8; }
 .qrow.is-low .limit-zone, .qrow.is-empty .limit-zone { background: transparent !important; }
 /* The detail line reads the same at every width. */
 @media (max-width: 640px) { .account-list:not(.compact-grid):not(.merged-list) .who .meta:has(*) + .account-health::before { content: "·"; margin-right: 6px; color: var(--faint); } }
+/* Antigravity's tile: its own logo on a dark tile, like the app's. */
+.tile-ink { background: linear-gradient(180deg, #2a2f3a, #12151b); }
+.tile-ink > svg { width: 17px !important; height: 17px !important; }
+.tile-ink.is-large > svg { width: 28px !important; height: 28px !important; }
+.ag-status-logo svg { color: inherit; }

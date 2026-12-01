@@ -34,13 +34,23 @@ export const SECTIONS = [
   { id: 'desktop', group: 'Connect', title: 'Claude Desktop', sub: 'An account per Desktop conversation.', tile: 'clay', icon: 'desktop', tone: '#e8916f' },
   { id: 'sharing', group: 'Connect', title: 'Share between Macs', sub: 'One Mac keeps the accounts; your other Macs use them.', tile: 'blue', icon: 'macs', tone: '#55a0ff' },
   { id: 'phone', group: 'Connect', title: 'Phone', sub: 'Usage, switching and banked resets in your pocket.', tile: 'teal', icon: 'phone', tone: '#34c9a6' },
-  { id: 'antigravity', group: 'Connect', title: 'Antigravity', sub: 'Where its quota comes from, and its Claude & GPT rows.', tile: 'violet', icon: 'antigravity', tone: '#a7a2f2' },
+  { id: 'antigravity', group: 'Connect', title: 'Antigravity', sub: 'Where its quota comes from, and its Claude & GPT rows.', tile: 'ink', icon: 'antigravity', tone: '#a7a2f2' },
   { id: 'tools', group: 'System', title: 'Command line & tools', sub: 'The switcher command, the skill for AI agents, CLI setup and the T3 Code hub.', tile: 'graphite', icon: 'terminal', tone: '#7d8696' },
   { id: 'security', group: 'System', title: 'Privacy & security', sub: 'Who can reach this Switcher, and with what.', tile: 'indigo', icon: 'lock', tone: '#8582f5' },
   { id: 'about', group: 'System', title: 'About', sub: 'Version, updates and links.', tile: 'app', icon: 'app', tone: '#43dc8d' },
 ];
 
+// antigravityLogo is Antigravity's arch in its own colours. A filter-free
+// copy (the dashboard's has blur filters), with a fresh gradient id each
+// time so several on one page never share one.
+let agLogoCount = 0;
+export function antigravityLogo() {
+  const id = `ag-logo-${++agLogoCount}`;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><defs><linearGradient id="${id}" x1="12" y1="1" x2="12" y2="23" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FC413D"/><stop offset=".16" stop-color="#FFB000"/><stop offset=".3" stop-color="#00B95C"/><stop offset=".5" stop-color="#3186FF"/><stop offset="1" stop-color="#3186FF"/></linearGradient></defs><path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z" fill="url(#${id})"/></svg>`;
+}
+
 export function sectionTile(section, size = 'small') {
+  if (section.icon === 'antigravity') return `<span class="set-tile tile-${section.tile} is-${size}">${antigravityLogo()}</span>`;
   if (section.icon === 'app') return `<span class="set-tile tile-app is-${size}">${switcherMark({ tile: true, size: size === 'large' ? 44 : 26 })}</span>`;
   const glyph = section.icon === 'mark' ? switcherMark({ size: size === 'large' ? 28 : 17 }) : ICONS[section.icon];
   return `<span class="set-tile tile-${section.tile} is-${size}">${glyph}</span>`;
@@ -257,7 +267,7 @@ export function antigravityModeHTML(agLocal = {}, oauthCount = 0, logo = '', hos
   const statusDetail = mode === 'local'
     ? `<div class="ag-status-box ${hookOK ? 'is-ok' : ''}">
         <div class="ag-status-info">
-          <span class="ag-status-logo" aria-hidden="true">${ICONS.antigravity}</span>
+          <span class="ag-status-logo" aria-hidden="true">${antigravityLogo()}</span>
           <div>
             <strong>${detected ? `<span class="set-email" tabindex="0" title="Hover to show">${escHTML(detected)}</span>` : agLocal?.agy_installed ? `Antigravity CLI (agy) installed ${where}` : `Antigravity CLI (agy) not detected ${where}`}</strong>
             <span class="dim">${escHTML(hookLabel)}${syncText ? ` · ${escHTML(syncText)}` : ''}</span>
