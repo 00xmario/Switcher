@@ -2503,7 +2503,7 @@ html[data-effective-theme="dark"] { --mark-knob: #f4fff8; }
 .ins-model { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ins-model-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .ins-when { white-space: nowrap; font-size: 12.5px; }
-.ins-share { width: 26%; min-width: 90px; }
+td.ins-share { width: 26%; min-width: 90px; }
 .ins-tag { color: var(--dim); font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
 .ins-logo { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; }
 .ins-logo svg { width: 16px; height: 16px; display: block; }
@@ -2591,8 +2591,8 @@ html[data-effective-theme="dark"] { --mark-knob: #f4fff8; }
 @media (max-width: 640px) { .ins-pool-facts { margin-left: 0; } }
 
 /* Insights: the share card. */
-.ins-share { display: inline-flex; align-items: center; gap: 7px; width: auto; height: 34px; padding: 0 13px; border-radius: 10px; font-weight: 600; font-size: 13px; }
-.ins-share svg { width: 16px; height: 16px; }
+button.ins-share { display: inline-flex; align-items: center; gap: 7px; width: auto; height: 34px; padding: 0 13px; border-radius: 10px; font-weight: 600; font-size: 13px; }
+button.ins-share svg { width: 16px; height: 16px; }
 .share-overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, var(--bg) 55%, rgb(0 0 0 / .45)); backdrop-filter: blur(6px); overflow-y: auto; }
 .share-dialog { position: relative; width: min(680px, 100%); outline: none; background: var(--surface); border: 1px solid var(--border); border-radius: 22px; box-shadow: 0 24px 80px rgb(0 0 0 / .28); padding: 26px 26px 20px; text-align: center; }
 .share-dialog h2 { margin: 0 0 18px; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
