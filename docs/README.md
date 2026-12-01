@@ -48,6 +48,7 @@ request on the caller's own credential rather than failing it.
 ## Guides
 
 - [Switcher in detail](details.md): every feature, providers, switching rules, security
+- [Installing Switcher](install.md): the Mac installer, the install script, updates, removing Switcher
 - [Command line](cli.md): commands, JSON output for agents, signing in over SSH
 - [Share between Macs](sharing.md)
 - [Switcher on Linux](linux.md): install, the tray, Start at login, what differs
