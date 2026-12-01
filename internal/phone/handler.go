@@ -82,6 +82,7 @@ var apiRoutes = []string{
 	"POST /api/accounts/{id}/activate",
 	"POST /api/accounts/{id}/refresh",
 	"POST /api/accounts/{id}/use-reset",
+	"POST /api/accounts/{id}/inactive",
 }
 
 func (h *Handler) api() http.Handler {
@@ -230,6 +231,17 @@ func (h *Handler) authenticated(w http.ResponseWriter, r *http.Request, id Ident
 			h.forward(w, r, http.MethodPost, "/api/accounts/"+account+"/activate", nil)
 		case "refresh":
 			h.forward(w, r, http.MethodPost, "/api/accounts/"+account+"/refresh", nil)
+		case "inactive":
+			var body struct {
+				Inactive *bool `json:"inactive"`
+			}
+			if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body) != nil || body.Inactive == nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "say inactive true or false"})
+				return
+			}
+			payload, _ := json.Marshal(map[string]bool{"inactive": *body.Inactive})
+			log.Printf("phone: %s changed whether an account is inactive", device.Name)
+			h.forward(w, r, http.MethodPost, "/api/accounts/"+account+"/inactive", payload)
 		case "reset":
 			var body struct {
 				CreditID string `json:"credit_id"`
@@ -320,7 +332,7 @@ func (h *Handler) state(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{}
-	for _, key := range []string{"active", "order", "hidden", "version"} {
+	for _, key := range []string{"active", "order", "hidden", "version", "antigravity_other_models"} {
 		if v, ok := full[key]; ok {
 			out[key] = v
 		}
@@ -331,10 +343,16 @@ func (h *Handler) state(w http.ResponseWriter, r *http.Request) {
 	for _, account := range accounts {
 		view := map[string]json.RawMessage{}
 		for _, key := range []string{"id", "provider", "source", "email", "plan", "active", "exhausted_until", "last_refresh", "usage",
-			"reset_credits", "last_reset", "supports_banked_resets", "native_switch_available"} {
+			"reset_credits", "last_reset", "supports_banked_resets", "native_switch_available", "native_active",
+			"inactive", "usage_limit", "at_limit", "end_date", "ending", "paid_through", "subscription_refused",
+			"app_login_available", "app_login_active"} {
 			if v, ok := account[key]; ok {
 				view[key] = v
 			}
+		}
+		// Health only says how current the usage is, never why a check failed.
+		if health := pick(account["health"], "condition", "last_checked", "last_usage_success"); len(health) > 0 {
+			view["health"], _ = json.Marshal(health)
 		}
 		kept = append(kept, view)
 	}

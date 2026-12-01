@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,5 +129,46 @@ func TestAccountInactiveRoundTrip(t *testing.T) {
 	}
 	if got := read(`{"inactive":false}`); got.Inactive {
 		t.Fatalf("active again: %+v", got)
+	}
+}
+
+// The phone's narrow route changes whether an account is inactive and
+// nothing else, and refuses a body that does not say which.
+func TestAccountInactiveRoute(t *testing.T) {
+	h := newAutoResetHarness(t)
+	fake := h.api.Providers["fake"].(*resetCreditTestProvider).recheckProvider
+	fake.entered, fake.release = make(chan struct{}), make(chan struct{})
+	close(fake.release)
+	if err := h.store.Save(store.Account{ID: "fake-aaaa", Provider: "fake", Email: "a@example.com", Token: store.Token{AccessToken: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/accounts/fake-aaaa/inactive", strings.NewReader(body))
+		req.RemoteAddr, req.Host = "127.0.0.1:1234", "127.0.0.1:8787"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.mux.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, body := range []string{``, `{}`, `{"inactive":"yes"}`} {
+		if rec := post(body); rec.Code != http.StatusBadRequest {
+			t.Errorf("body %q: %d, want 400", body, rec.Code)
+		}
+	}
+	for _, on := range []bool{true, false} {
+		body := `{"inactive":false,"usage_limit":50}`
+		if on {
+			body = `{"inactive":true}`
+		}
+		rec := post(body)
+		var answer struct {
+			Account accountView `json:"account"`
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &answer) != nil || answer.Account.Inactive != on {
+			t.Fatalf("inactive %v: %d %s", on, rec.Code, rec.Body.String())
+		}
+		if answer.Account.UsageLimit != 0 {
+			t.Fatalf("the route changed more than inactive: %+v", answer.Account)
+		}
 	}
 }

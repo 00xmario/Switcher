@@ -16,7 +16,23 @@ export { duration, esc, windowHTML } from './account-cards.js';
 // The phone marks the proxy's account, the cards' default, and names the
 // computer running Switcher in their hints.
 export const accountHTML = (a, now) => cards.accountHTML(a, now, { place: yourMac() });
-export const stateHTML = (state, now) => cards.stateHTML(state, now, { place: yourMac() });
+export const stateHTML = (state, now) => cards.stateHTML(state, now, { place: yourMac(), inactive: true });
+
+// freshness is how long ago the newest usage of the accounts shown was read:
+// a short label ("now", "3m", "2h") and the sentence it stands for.
+export function freshness(state, now = Date.now() / 1000) {
+  const hidden = new Set(state?.hidden || []);
+  const newest = Math.max(0, ...(state?.accounts || [])
+    .filter(a => a.inactive !== true && !hidden.has(a.provider))
+    .map(a => Number(a.health?.last_usage_success) || 0));
+  if (!newest) return null;
+  const minutes = Math.max(0, Math.floor((now - newest) / 60));
+  if (minutes < 1) return { label: 'just now', text: 'Updated just now' };
+  if (minutes < 60) return { label: `${minutes}m ago`, text: `Updated ${minutes}m ago` };
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return { label: `${hours}h ago`, text: `Updated ${hours}h ago` };
+  return { label: `${Math.floor(hours / 24)}d ago`, text: `Updated ${Math.floor(hours / 24)}d ago` };
+}
 
 const PHONE = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.6"/><path d="M10.5 18.5h3"/></svg>';
 
@@ -100,6 +116,28 @@ const $ = id => document.getElementById(id);
 
 function show(html) {
   $('view').innerHTML = (app.newVersion ? updateHTML(app.newVersion) : '') + html;
+  hideSplash();
+  paintFreshness();
+}
+
+// hideSplash fades the loading screen out once a real view is drawn.
+function hideSplash() {
+  const splash = $('splash');
+  if (!splash || splash.classList.contains('is-gone')) return;
+  splash.classList.add('is-gone');
+  setTimeout(() => splash.remove(), 400);
+}
+
+// paintFreshness shows next to the refresh button how old the usage is.
+function paintFreshness() {
+  const el = $('fresh');
+  if (!el) return;
+  const fresh = app.paired && app.tab === 'accounts' ? freshness(app.state) : null;
+  el.hidden = !fresh;
+  if (!fresh) return;
+  el.textContent = fresh.label;
+  el.title = fresh.text;
+  el.setAttribute('aria-label', fresh.text);
 }
 
 // render draws the signed-in page: the tabs and the one that is open.
@@ -107,9 +145,14 @@ function render() {
   let body;
   if (app.tab === 'usage') body = usageHTML(app.usage.answer, app.usage);
   else if (app.tab === 'load') body = loadViewHTML(app.load, app.mac || 'This computer');
-  else body = app.state ? stateHTML(app.state) + footerHTML(app.device) : '<p class="empty"><span class="spinner" aria-hidden="true"></span>Loading…</p>';
+  else if (app.state) body = stateHTML(app.state) + footerHTML(app.device);
+  else if ($('splash') && !$('splash').classList.contains('is-gone')) {
+    // The accounts are on their way: keep the loading screen up.
+    return;
+  } else body = '<p class="empty"><span class="spinner" aria-hidden="true"></span>Loading…</p>';
   show(tabsHTML(app.tab) + `<div class="tab-body" role="tabpanel">${body}</div>`);
   $('refresh').hidden = app.tab === 'load';
+  paintFreshness();
 }
 
 function remember(key, value) {
@@ -378,6 +421,13 @@ if (typeof document !== 'undefined') {
       remember('metric', app.usage.metric);
       if (!app.busy) render();
     }
+    else if (target.dataset.inactive) {
+      const a = account(target.dataset.inactive);
+      act(target, async () => {
+        await api(`/api/accounts/${encodeURIComponent(target.dataset.inactive)}/inactive`, { method: 'POST', body: { inactive: false } });
+        toast(`${a?.email || 'The account'} is active again`);
+      });
+    }
     else if (target.id === 'pair-start') startPairing();
     else if (target.id === 'retry') boot();
     else if (target.id === 'sign-out') {
@@ -439,5 +489,6 @@ if (typeof document !== 'undefined') {
     else if (app.tab === 'usage') loadUsage();
     else loadLoad();
   });
+  setInterval(paintFreshness, 30000);
   boot();
 }

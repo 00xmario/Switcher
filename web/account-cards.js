@@ -88,7 +88,10 @@ export function windowHTML(w, now = Date.now() / 1000, rawLimit = 0) {
 // A view says where Switcher runs, for the hints ("your Mac", "this
 // computer"), which account a card marks as in use, and whether usage lines
 // have bars. By default it is the phone's: the proxy's account, with bars.
-const phoneView = { place: 'your Mac', selected: a => (a.app_login_available ? a.app_login_active : a.active) === true, bars: true, limits: false };
+// inUse is what "in use" means per provider: Claude's own login (Claude
+// Code), Antigravity's app sign-in, and Switcher's proxy for the others.
+export const inUse = a => (a.app_login_available ? a.app_login_active : a.native_switch_available ? a.native_active : a.active) === true;
+const phoneView = { place: 'your Mac', selected: inUse, bars: true, limits: false, inactive: false };
 
 // lowerFirst writes a kind of reset mid-sentence: "a weekly reset", but
 // "a Fable reset", since Fable is a name.
@@ -155,7 +158,7 @@ export function accountHTML(a, now = Date.now() / 1000, view = phoneView) {
   const title = `<span class="title">
       <span class="email">${esc(a.email || a.id)}</span>${plan ? `<span class="plan">· ${esc(plan)}</span>` : ''}
       ${credits > 0 ? `<span class="banked"${kinds.length ? ` title="${esc(kinds.map(k => `${k.count} × ${k.kind}`).join(', '))}"` : ''}>⚡ ${credits} banked</span>` : ''}
-      ${localAGY ? '<span class="plan">· Local via agy</span>' : active ? `<span class="check" title="In use">${CHECK}<span class="sr">In use</span></span>` : '<span class="use">Use</span>'}
+      ${active ? `<span class="check" title="In use">${CHECK}<span class="sr">In use</span></span>` : '<span class="use">Use</span>'}
     </span>`;
   // The menu bar's badges: cached usage stays on screen when checks fail, so
   // say when the login no longer refreshes or the numbers are old.
@@ -163,12 +166,11 @@ export function accountHTML(a, now = Date.now() / 1000, view = phoneView) {
   const notes = [
     out ? `<span class="note is-out">Out of usage · back in ${duration(a.exhausted_until - now)}</span>` : '',
     condition === 'needs_relogin' ? '<span class="note is-out">Sign in again</span>' : '',
+    a.subscription_refused === true ? '<span class="note is-out">Subscription refused</span>' : '',
     (condition === 'usage_stale' || condition === 'usage_unavailable') && windows.length ? '<span class="note">Usage stale</span>' : '',
-    limitOf(a) && a.at_limit === true ? `<span class="note is-out">At its ${limitOf(a)}% limit · Switcher uses another account</span>` : '',
-    limitOf(a) && a.at_limit !== true ? `<span class="note">Keeps ${limitOf(a)}% · switches away at ${limitOf(a)}% left</span>` : '',
+    limitOf(a) && a.at_limit === true ? `<span class="note is-out">At its ${limitOf(a)}% limit</span>` : '',
+    limitOf(a) && a.at_limit !== true ? `<span class="note">Keeps ${limitOf(a)}%</span>` : '',
     endingNote(a, now),
-    a.native_switch_available && !active ? `<span class="note">Use also switches Claude Code on ${esc(place)}.</span>` : '',
-    a.app_login_available && !active ? `<span class="note">Use signs agy and the Antigravity app in on ${esc(place)}.</span>` : '',
   ].join('');
   const usage = windows.length
     ? `<span class="lines${bars ? '' : ' no-bars'}">${windows.map(w => windowHTML(w, now, a.usage_limit)).join('')}</span>`
@@ -215,7 +217,8 @@ function providerHeadHTML(p) {
 // per provider. Accounts keep their order, as in the menu and the web app.
 export function stateHTML(state, now = Date.now() / 1000, view = phoneView) {
   const hidden = new Set(state.hidden || []);
-  // Inactive accounts are kept in Switcher but of no interest here.
+  // Inactive accounts are not checked or used: they are listed on their own
+  // below, where a view that offers it can make them active again.
   const hideOthers = state.antigravity_other_models === false;
   const shown = (state.accounts || []).filter(a => a.inactive !== true).map(a =>
     hideOthers && a.provider === 'antigravity' && a.usage?.windows
@@ -228,5 +231,28 @@ export function stateHTML(state, now = Date.now() / 1000, view = phoneView) {
     if (!accounts.length) return '';
     return `<section class="provider" data-provider="${esc(p)}">${providerHeadHTML(p)}<div class="card">${accounts.map(a => accountHTML(a, now, view)).join('')}</div></section>`;
   }).join('');
-  return groups || `<div class="panel"><p>No accounts yet. Add them in Switcher on ${esc({ ...phoneView, ...view }.place)}.</p></div>`;
+  const inactive = { ...phoneView, ...view }.inactive
+    ? inactiveHTML((state.accounts || []).filter(a => a.inactive === true && !hidden.has(a.provider)))
+    : '';
+  return (groups || `<div class="panel"><p>No accounts yet. Add them in Switcher on ${esc({ ...phoneView, ...view }.place)}.</p></div>`) + inactive;
+}
+
+// inactiveHTML lists the accounts the user made inactive, collapsed under one
+// head with their count; each can be made active again.
+export function inactiveHTML(accounts) {
+  if (!accounts.length) return '';
+  const rows = accounts.map(a => {
+    const plan = PLANS[a.plan] || a.plan || '';
+    return `<article class="account is-inactive" data-account="${esc(a.id)}">
+        <div class="row-main"><span class="title">
+          <span class="logo logo-${esc(a.provider)}" aria-hidden="true">${LOGOS[a.provider] || ''}</span>
+          <span class="email">${esc(a.email || a.id)}</span>${plan ? `<span class="plan">· ${esc(plan)}</span>` : ''}
+        </span></div>
+        <button type="button" class="button" data-inactive="${esc(a.id)}" data-mode="off" aria-label="Make ${esc(a.email || a.id)} active">Make active</button>
+      </article>`;
+  }).join('');
+  return `<details class="provider inactive-group" open>
+      <summary class="provider-head">Inactive<span class="count">${accounts.length}</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+      <div class="card">${rows}</div>
+    </details>`;
 }

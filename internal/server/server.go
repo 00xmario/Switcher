@@ -181,6 +181,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/accounts", a.changing(a.handleAddKey))
 	mux.HandleFunc("POST /api/accounts/{id}/use-reset", a.changing(a.handleUseReset))
 	mux.HandleFunc("PATCH /api/accounts/{id}", a.changing(a.handleAccountPatch))
+	mux.HandleFunc("POST /api/accounts/{id}/inactive", a.changing(a.handleAccountInactive))
 	mux.HandleFunc("GET /api/update", a.handleUpdateState)
 	mux.HandleFunc("POST /api/update", a.handleUpdate)
 	mux.HandleFunc("POST /api/update/check", a.handleUpdateCheck)
@@ -2186,6 +2187,37 @@ func (a *API) handleAccountPatch(w http.ResponseWriter, r *http.Request) {
 		if setting != proxy.FableResetOff {
 			go a.Proxy.CheckFableResets()
 		}
+	}
+	account, err := a.Store.Get(id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "account": a.viewOf(account)})
+}
+
+// handleAccountInactive makes an account inactive or active again, and
+// nothing else: the phone's one way to change an account's settings.
+func (a *API) handleAccountInactive(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !validID(id) {
+		http.Error(w, "invalid account id", http.StatusBadRequest)
+		return
+	}
+	var body struct {
+		Inactive *bool `json:"inactive"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || body.Inactive == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "say inactive true or false"})
+		return
+	}
+	if err := a.Proxy.SetInactive(id, *body.Inactive); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
 	}
 	account, err := a.Store.Get(id)
 	if err != nil {

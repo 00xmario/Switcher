@@ -25,7 +25,7 @@ test('the panel marks the account the Mac menu marks: Claude Code\'s login for C
   const html = pageHTML(state, now);
   assert.match(html, /<article class="account is-active" data-account="claude-b">/);
   assert.match(html, /<button type="button" class="row-main" data-use="claude-a">/);
-  assert.match(html, /Use also switches Claude Code on this computer\./);
+  assert.doesNotMatch(html, /also switches Claude Code/);
   assert.match(html, /<article class="account is-active is-out" data-account="codex-a">/);
 });
 
@@ -157,7 +157,8 @@ test('usage limits: the panel offers them, marks the bar and says when an accoun
   assert.match(html, /<option value="30" selected>keep 30%<\/option>/);
   assert.match(html, /class="limit-tick" style="left:30%"/);
   assert.equal((html.match(/limit-tick/g) || []).length, 1, 'only the weekly window carries the line');
-  assert.match(text(html), /At its 30% limit · Switcher uses another account/);
+  assert.match(text(html), /At its 30% limit/);
+  assert.doesNotMatch(text(html), /Switcher uses another account/);
   assert.doesNotMatch(html, /data-limit="claude-b"/, 'an account without a weekly window offers no limit');
   assert.doesNotMatch(pageHTML({ ...limited, handed_back: true }, now), /<select data-limit/);
 });
@@ -175,4 +176,9 @@ test('a usage limit that is not a whole share is never printed', () => {
   assert.doesNotMatch(html, /<img/);
   assert.doesNotMatch(html, /At its/);
   assert.match(html, /<option value="0" selected>off<\/option>/);
+});
+
+test('the tray panel keeps inactive accounts out of sight', () => {
+  const html = pageHTML({ ...state, accounts: [...state.accounts, { id: 'codex-p', provider: 'codex', email: 'p@example.com', inactive: true }] }, now);
+  assert.doesNotMatch(html, /p@example\.com|inactive-group|data-inactive/);
 });

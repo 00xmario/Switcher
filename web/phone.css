@@ -400,3 +400,26 @@ button.row-main:active .use { background: var(--surface-2); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- how old the usage is, beside Refresh ---------- */
+
+.fresh { flex: none; margin-right: -8px; color: var(--faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+/* ---------- inactive accounts: one quiet, collapsible card ---------- */
+
+.inactive-group { margin-top: 26px; }
+.inactive-group > summary { cursor: pointer; list-style: none; color: var(--dim); }
+.inactive-group > summary::-webkit-details-marker { display: none; }
+.inactive-group .count {
+  display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 7px; margin-left: -2px;
+  border: 1px solid var(--border-strong); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--dim);
+}
+.inactive-group .chevron { width: 18px; height: 18px; margin-left: auto; color: var(--faint); transform: rotate(-90deg); transition: transform .2s ease; }
+.inactive-group[open] .chevron { transform: none; }
+.inactive-group .card { background: transparent; box-shadow: none; border-style: dashed; }
+.is-inactive { display: flex; align-items: center; gap: 10px; padding-right: var(--pad); }
+.is-inactive .row-main { flex: 1; min-width: 0; padding-right: 0; }
+.is-inactive .title { color: var(--dim); }
+.is-inactive .logo { width: 18px; height: 18px; opacity: .7; filter: grayscale(.5); }
+.is-inactive .logo svg { width: 18px; height: 18px; }
+.is-inactive .button { flex: none; min-height: 34px; padding: 0 12px; font-size: 13.5px; }

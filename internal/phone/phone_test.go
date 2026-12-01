@@ -69,7 +69,9 @@ func newHarness(t *testing.T) *harness {
 				"desktop_relay":{"on":true},"claude_code":{"x":1},"update":{},
 				"accounts":[{"id":"codex-a","provider":"codex","email":"a@example.com","plan":"prolite","active":true,
 				"usage":{"windows":[{"label":"Weekly","used_percent":100}]},"reset_credits":{"count":1,"next_id":"credit_1"},
-				"auto_use_reset":"global","health":{"condition":"usage_current"},"quota_epoch":"e"}]}`))
+				"auto_use_reset":"global","health":{"condition":"usage_current","last_usage_success":1700000000,"error":"SECRET-HEALTH"},"quota_epoch":"e",
+				"inactive":true,"usage_limit":10,"at_limit":true,"native_active":true,"end_date":"2026-11-29","ending":true}],
+				"antigravity_other_models":false}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"status":"ok","outcome":"reset","account":{"email":"a@example.com"}}`))
@@ -199,6 +201,15 @@ func TestApprovedPhoneSeesAccountsWithoutSecrets(t *testing.T) {
 	}
 	if !strings.Contains(body, `"next_id":"credit_1"`) || !strings.Contains(body, `"used_percent":100`) {
 		t.Fatalf("state lacks usage or resets: %s", body)
+	}
+	if strings.Contains(body, "SECRET-HEALTH") {
+		t.Fatalf("state passes more of health than how current usage is: %s", body)
+	}
+	for _, want := range []string{`"inactive":true`, `"usage_limit":10`, `"at_limit":true`, `"native_active":true`, `"end_date":"2026-11-29"`,
+		`"ending":true`, `"antigravity_other_models":false`, `"condition":"usage_current"`, `"last_usage_success":1700000000`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("state lacks %s: %s", want, body)
+		}
 	}
 	if x.calls[0].remote != innerAddr {
 		t.Fatalf("inner request from %q; it must never look like this Mac", x.calls[0].remote)
@@ -419,6 +430,44 @@ func TestSavedStateHoldsNoSessionAndIsPrivate(t *testing.T) {
 	reloaded.now = x.access.now // the same day, not whatever day the test runs
 	if _, _, ok := reloaded.Session(myPhone, session.Value); !ok {
 		t.Fatal("session lost after a restart")
+	}
+}
+
+func TestPhoneMakesAnAccountInactiveAndActiveAgain(t *testing.T) {
+	x := newHarness(t)
+	session, csrf := x.pair(myPhone)
+	jar := []*http.Cookie{session}
+	headers := http.Header{csrfHeader: {csrf}}
+	for _, on := range []bool{true, false} {
+		x.calls = nil
+		body := `{"inactive":false,"usage_limit":50}`
+		if on {
+			body = `{"inactive":true}`
+		}
+		w := x.do(http.MethodPost, "/api/accounts/codex-a/inactive", myPhone, jar, headers, body)
+		if w.Code != http.StatusOK || len(x.calls) != 1 {
+			t.Fatalf("inactive %v: %d %s calls %v", on, w.Code, w.Body.String(), x.calls)
+		}
+		c := x.calls[0]
+		want := `{"inactive":false}`
+		if on {
+			want = `{"inactive":true}`
+		}
+		if c.method != http.MethodPost || c.path != "/api/accounts/codex-a/inactive" || c.body != want {
+			t.Fatalf("forwarded %+v, want POST inactive %s", c, want)
+		}
+	}
+	x.calls = nil
+	for _, body := range []string{``, `{}`, `{"inactive":"yes"}`, `[1]`} {
+		if w := x.do(http.MethodPost, "/api/accounts/codex-a/inactive", myPhone, jar, headers, body); w.Code != http.StatusBadRequest {
+			t.Errorf("body %q: %d, want 400", body, w.Code)
+		}
+	}
+	if w := x.do(http.MethodPost, "/api/accounts/codex-a/inactive", myPhone, jar, nil, `{"inactive":true}`); w.Code == http.StatusOK {
+		t.Fatalf("no csrf: %d", w.Code)
+	}
+	if len(x.calls) != 0 {
+		t.Fatalf("refused requests reached Switcher: %v", x.calls)
 	}
 }
 

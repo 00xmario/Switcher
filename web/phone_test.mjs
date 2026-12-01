@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountHTML, stateHTML, pairHTML, windowHTML, footerHTML, messageHTML, duration, esc } from './phone.js';
+import { readFileSync } from 'node:fs';
+import { accountHTML, stateHTML, pairHTML, windowHTML, footerHTML, messageHTML, duration, esc, freshness } from './phone.js';
 
 const now = 1_800_000_000;
 const text = html => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
@@ -45,15 +46,15 @@ test('the account in use shows its plan and check mark and offers no switch', ()
   assert.match(accountHTML({ ...codex, exhausted_until: 0 }, now), /class="button" data-reset="codex-a"/);
 });
 
-test('another account is one row to tap, with the Claude Code hint', () => {
+test('another account is one row to tap, without a hint', () => {
   const claude = { id: 'claude-b', provider: 'claude', email: 'b@example.com', plan: 'claude_max_5x', active: false, native_switch_available: true };
   const html = accountHTML(claude, now);
   assert.match(html, /<button type="button" class="row-main" data-use="claude-b">/);
   assert.match(html, /<span class="use">Use<\/span>/);
-  assert.match(html, /Use also switches Claude Code on your Mac/);
+  assert.doesNotMatch(html, /also switches Claude Code/);
   assert.match(html, /No usage reported yet/);
   assert.doesNotMatch(html, /class="check"/);
-  const active = accountHTML({ ...claude, active: true }, now);
+  const active = accountHTML({ ...claude, active: true, native_active: true }, now);
   assert.doesNotMatch(active, /data-use=/);
   assert.doesNotMatch(active, /also switches Claude Code/);
 });
@@ -103,4 +104,51 @@ test('pairing shows the code in two groups with its expiry', () => {
   const hostile = pairHTML({ code: '<i>12', expires_at: now }, now);
   assert.doesNotMatch(hostile, /<i>12/);
   assert.match(hostile, /<b>&lt;<\/b><b>i<\/b><b>&gt;<\/b>/);
+});
+
+test('inactive accounts are listed on their own, each with Make active and nothing more', () => {
+  const state = { order: ['claude', 'codex'], accounts: [
+    { id: 'claude-a', provider: 'claude', email: 'a@example.com', plan: 'claude_max_20x', native_switch_available: true, native_active: true, usage: { windows: [] } },
+    { id: 'claude-p', provider: 'claude', email: 'p@example.com', plan: 'claude_max_20x', inactive: true, health: { condition: 'inactive' } },
+    { id: 'codex-p', provider: 'codex', email: 'q@example.com', plan: 'plus', inactive: true },
+  ] };
+  const html = stateHTML(state, now);
+  const [active, parked] = html.split('inactive-group');
+  assert.ok(parked, 'the inactive accounts have their own group');
+  assert.doesNotMatch(active, /p@example\.com|q@example\.com/);
+  assert.match(text(parked), /Inactive ?2/);
+  assert.equal((parked.match(/data-inactive="/g) || []).length, 2);
+  assert.match(parked, /data-inactive="claude-p"[^>]*>Make active</);
+  assert.match(text(parked), /p@example\.com ?· Ultra/);
+  assert.doesNotMatch(text(parked), /Paused|Parked|Skipped|not checked/);
+  assert.doesNotMatch(stateHTML({ ...state, accounts: state.accounts.slice(0, 1) }, now), /inactive-group/);
+  assert.doesNotMatch(stateHTML({ ...state, hidden: ['codex', 'claude'] }, now), /inactive-group/);
+});
+
+test('notes are short: a limit, a refused subscription; no hints', () => {
+  const base = { id: 'codex-b', provider: 'codex', email: 'b@example.com', plan: 'plus', usage: { windows: [] } };
+  assert.match(text(accountHTML({ ...base, usage_limit: 10 }, now)), /Keeps 10%/);
+  assert.doesNotMatch(text(accountHTML({ ...base, usage_limit: 10 }, now)), /switches away/);
+  assert.match(text(accountHTML({ ...base, usage_limit: 10, at_limit: true }, now)), /At its 10% limit/);
+  assert.match(text(accountHTML({ ...base, subscription_refused: true }, now)), /Subscription refused/);
+  const agy = { id: 'ag', provider: 'antigravity', app_login_available: true, app_login_active: false, email: 'g@example.com' };
+  assert.doesNotMatch(text(accountHTML(agy, now)), /signs agy/);
+  assert.match(accountHTML({ ...agy, app_login_active: true }, now), /class="check"/);
+});
+
+test('freshness names the newest usage of the accounts shown, briefly', () => {
+  const at = s => ({ health: { last_usage_success: now - s } });
+  assert.equal(freshness({ accounts: [] }, now), null);
+  assert.deepEqual(freshness({ accounts: [at(20)] }, now), { label: 'just now', text: 'Updated just now' });
+  assert.deepEqual(freshness({ accounts: [at(3600 * 5), at(180)] }, now), { label: '3m ago', text: 'Updated 3m ago' });
+  assert.equal(freshness({ accounts: [at(7200)] }, now).label, '2h ago');
+  assert.equal(freshness({ accounts: [{ ...at(60), inactive: true }, at(7200)] }, now).label, '2h ago', 'inactive accounts are not checked');
+});
+
+test('the page opens on the loading screen, drawn before any script runs', () => {
+  const html = readFileSync(new URL('./phone.html', import.meta.url), 'utf8');
+  assert.match(html, /<div class="splash" id="splash"/);
+  assert.match(html, /prefers-color-scheme: dark[^}]*html, body \{ background: #0a0a0a/);
+  assert.match(html, /prefers-reduced-motion: reduce/);
+  assert.doesNotMatch(html, /<script(?![^>]*src=)/, 'no inline script: the page policy allows none');
 });

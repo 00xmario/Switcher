@@ -14,11 +14,66 @@
   <link rel="icon" href="/favicon.png">
   <link rel="apple-touch-icon" href="/favicon.png">
   <link rel="stylesheet" href="/phone.css">
+  <style>
+    /* Drawn before anything loads, so the app never opens on a blank screen. */
+    html, body { background: #fafafa; }
+    @media (prefers-color-scheme: dark) { html, body { background: #0a0a0a; } }
+    .splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #fafafa; transition: opacity .35s ease, visibility .35s; }
+    @media (prefers-color-scheme: dark) { .splash { background: #0a0a0a; } }
+    .splash.is-gone { opacity: 0; visibility: hidden; }
+    .splash-in { display: flex; flex-direction: column; align-items: center; gap: 22px; transform: translateY(-4vh); }
+    .splash-mark { position: relative; width: 96px; height: 96px; animation: splash-rise .6s cubic-bezier(.2,.8,.2,1) both; }
+    .splash-mark::before { content: ""; position: absolute; inset: -38px; border-radius: 50%; background: radial-gradient(closest-side, rgb(67 220 141 / .32), rgb(67 220 141 / 0)); animation: splash-glow 1.8s ease-in-out infinite; }
+    .splash-mark svg { position: relative; display: block; width: 96px; height: 96px; filter: drop-shadow(0 10px 24px rgb(4 40 26 / .28)); }
+    .splash-mark .splash-still { display: none; }
+    .splash-dots { display: flex; gap: 7px; }
+    .splash-dots i { width: 6px; height: 6px; border-radius: 50%; background: #43dc8d; opacity: .25; animation: splash-dot 1.2s ease-in-out infinite; }
+    .splash-dots i:nth-child(2) { animation-delay: .15s; }
+    .splash-dots i:nth-child(3) { animation-delay: .3s; }
+    @keyframes splash-rise { from { opacity: 0; transform: scale(.86); } }
+    @keyframes splash-glow { 50% { opacity: .45; transform: scale(.86); } }
+    @keyframes splash-dot { 40% { opacity: 1; transform: translateY(-3px); } }
+    @media (prefers-reduced-motion: reduce) {
+      .splash-mark, .splash-mark::before, .splash-dots i { animation: none; }
+      .splash-mark .splash-anim { display: none; }
+      .splash-mark .splash-still { display: block; }
+    }
+  </style>
 </head>
 <body>
+  <div class="splash" id="splash" role="status" aria-label="Loading Switcher">
+    <div class="splash-in">
+      <div class="splash-mark">
+      <svg class="splash-anim" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="splash-anim-g" gradientUnits="userSpaceOnUse" x1="30" y1="22" x2="62" y2="80"><stop offset="0" stop-color="#d4f76e"/><stop offset=".5" stop-color="#43dc8d"/><stop offset="1" stop-color="#10a89a"/></linearGradient>
+          <linearGradient id="splash-anim-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22332b"/><stop offset="1" stop-color="#0a120e"/></linearGradient>
+        </defs>
+        <rect width="100" height="100" rx="23" fill="url(#splash-anim-bg)"/><rect x="1" y="1" width="98" height="98" rx="22" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="2"/>
+        <g transform="translate(50 50) scale(1.05) translate(-52.9 -47.1)">
+          <path d="M68 28H44A11 11 0 0 0 44 50H56A11 11 0 0 1 56 72H32" fill="none" stroke="url(#splash-anim-g)" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1"><animate attributeName="stroke-dashoffset" values="-1;0;0;-1" dur="1.9s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.5;.82;1" keySplines=".45 0 .2 1;0 0 1 1;.4 0 .6 1"/></path>
+          <g transform="translate(68 28)"><circle r="11" fill="#f4fff8"><animateMotion path="M-36 44H-12A11 11 0 0 0 -12 22H-24A11 11 0 0 1 -24 0H0" keyPoints="0;1;1;0" dur="1.9s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.5;.82;1" keySplines=".45 0 .2 1;0 0 1 1;.4 0 .6 1"/></circle></g>
+        </g>
+      </svg>
+      <svg class="splash-still" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="splash-still-g" gradientUnits="userSpaceOnUse" x1="30" y1="22" x2="62" y2="80"><stop offset="0" stop-color="#d4f76e"/><stop offset=".5" stop-color="#43dc8d"/><stop offset="1" stop-color="#10a89a"/></linearGradient>
+          <linearGradient id="splash-still-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22332b"/><stop offset="1" stop-color="#0a120e"/></linearGradient>
+        </defs>
+        <rect width="100" height="100" rx="23" fill="url(#splash-still-bg)"/><rect x="1" y="1" width="98" height="98" rx="22" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="2"/>
+        <g transform="translate(50 50) scale(1.05) translate(-52.9 -47.1)">
+          <path d="M68 28H44A11 11 0 0 0 44 50H56A11 11 0 0 1 56 72H32" fill="none" stroke="url(#splash-still-g)" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1"></path>
+          <g transform="translate(68 28)"><circle r="11" fill="#f4fff8"></circle></g>
+        </g>
+      </svg>
+      </div>
+      <div class="splash-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+    </div>
+  </div>
   <header class="top">
     <span class="top-mark" id="top-mark"></span>
     <div class="top-title"><strong>Switcher</strong><span id="top-mac"></span></div>
+    <span class="fresh" id="fresh" hidden></span>
     <button type="button" class="icon-button" id="refresh" aria-label="Refresh usage" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 3v4h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
