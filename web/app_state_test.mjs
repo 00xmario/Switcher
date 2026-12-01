@@ -152,9 +152,21 @@ const withCredit = accountContext.accountHTML({ id: 'banked-id', provider: 'code
   email: 'banked@example.com', plan: 'prolite', health: { condition: 'usage_current' },
   reset_credits: { count: 1 } });
 assert.doesNotMatch(withoutCredit, /class="banked"|data-act="use-reset"/);
-assert.match(withoutCredit, /class="identity-line"[\s\S]*class="email"[\s\S]*class="account-badge active-status"/);
+assert.match(withoutCredit, /class="account active"[\s\S]*class="identity-line"[\s\S]*class="email"/);
+assert.doesNotMatch(withoutCredit, /account-badge/, "the edge marks the account in use, no pill");
 assert.doesNotMatch(withoutCredit, /data-act="activate"/, 'active cards must not repeat Active in a disabled action');
-assert.match(withCredit, /class="meta">[\s\S]*Pro 5x[\s\S]*<span class="banked"[^>]*>⚡ 1 banked<\/span>[\s\S]*<\/div>\s*<div class="account-health/);
+assert.match(withCredit, /class="meta">[\s\S]*Pro 5x[\s\S]*<span class="banked"[^>]*>⚡ 1 banked<\/span>/);
+assert.doesNotMatch(withCredit, /account-health/, 'current usage needs no status line');
+{
+  const fresh = accountContext.accountHTML({ id: 'fresh-id', provider: 'codex', email: 'f@example.test',
+    health: { condition: 'usage_current', last_usage_success: Math.floor(Date.now() / 1000) - 180 } });
+  assert.match(fresh, /data-act="recheck"[^>]*title="Updated 3m ago · Recheck usage"[\s\S]*<span class="recheck-age">3m ago<\/span>/,
+    'the refresh button carries how old the usage is');
+  const stale = accountContext.accountHTML({ id: 'stale-id', provider: 'codex', email: 's@example.test',
+    health: { condition: 'needs_relogin' } });
+  assert.match(stale, /class="account-health needs_relogin"/, 'a problem still gets its line');
+  assert.doesNotMatch(stale, /recheck-age/);
+}
 assert.match(withCredit, /data-account-menu[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"/);
 assert.doesNotMatch(withCredit.match(/<div class="actions">([\s\S]*?)<\/div>/)?.[1] || '', /class="banked"|data-act="use-reset"|data-act="relogin"|data-act="delete"/);
 const menu = accountContext.accountMenuHTML({ id: 'banked-id', provider: 'codex',
@@ -200,7 +212,8 @@ assert.match(compactCard, /data-account-menu/);
 assert.equal((compactCard.match(/class="compact-credit"/g) || []).length, 2);
 assert.match(compactCard, /Banked reset expiry[\s\S]*Reset 1[\s\S]*title="Banked reset expires:/);
 const activeCompact = accountContext.compactAccountHTML({ id: 'active-id', provider: 'codex', email: 'active@example.com', plan: 'pro' });
-assert.match(activeCompact, /class="identity-line"[\s\S]*class="email"[\s\S]*class="account-badge active-status"/);
+assert.match(activeCompact, /class="account compact-card active"[\s\S]*class="identity-line"[\s\S]*class="email"/);
+assert.doesNotMatch(activeCompact, /account-badge/);
 assert.doesNotMatch(activeCompact, /data-act="activate"/);
 const freeAccount = { id: 'free-id', provider: 'codex', email: 'free@example.test', plan: 'free',
   health: { condition: 'usage_current' }, usage: { available: true, windows: [
@@ -215,7 +228,7 @@ const nativeNotSelected = accountContext.compactAccountHTML({ id: 'active-id', p
 assert.match(nativeNotSelected, /Use in Claude Code/);
 assert.doesNotMatch(nativeNotSelected, /account-badge active-status/);
 const nativeSelected = accountContext.compactAccountHTML({ id: 'native-claude', provider: 'claude', email: 'fixture@example.test', native_switch_available: true, native_active: true });
-assert.match(nativeSelected, /account-badge active-status/);
+assert.doesNotMatch(nativeSelected, /account-badge|In Claude Code/, 'the card edge marks the account in use; no pill repeats it');
 assert.doesNotMatch(nativeSelected, /data-act="activate"/);
 accountContext.pendingActivations.add('switching-claude');
 const switchingClaude = { id: 'switching-claude', provider: 'claude', email: 'fixture@example.test', native_switch_available: true, native_active: false };
@@ -229,12 +242,11 @@ const proxyClaude = { id: 'proxy-claude', provider: 'claude', email: 'proxy@exam
 const nativeClaude = { ...proxyClaude, id: 'native-claude', email: 'native@example.test', native_active: true };
 for (const renderAccount of [accountContext.accountHTML, accountContext.compactAccountHTML]) {
   const proxyCard = renderAccount(proxyClaude), nativeCard = renderAccount(nativeClaude);
-  assert.match(proxyCard, /In proxy/);
+  assert.match(proxyCard, /proxy-status"[^>]*>Proxy</, 'the proxy on another account than Claude Code says so');
   assert.doesNotMatch(proxyCard, /account-state">Idle|In Claude Code/);
-  assert.match(nativeCard, /In Claude Code/);
-  assert.doesNotMatch(nativeCard, /Proxy/);
-  assert.match(renderAccount({ ...nativeClaude, id: 'proxy-claude' }), /In Claude Code[\s\S]*\+ Proxy/,
-    'matching native and proxy selections must still be identified independently');
+  assert.doesNotMatch(nativeCard, /Proxy|In Claude Code/);
+  assert.doesNotMatch(renderAccount({ ...nativeClaude, id: 'proxy-claude' }), /Proxy|In Claude Code/,
+    'one account with both Claude Code and the proxy needs no pill: its edge says it');
 }
 
 let compactPage = false;
@@ -500,7 +512,7 @@ console.log('State ordering and fast Recheck reconciliation: OK');
   assert.match(dock, /<details class="inactive-list" open>/);
   assert.match(dock, /class="inactive-count">1</);
   assert.match(dock, /data-act="inactive" data-mode="off" data-account-id="gone-1"[\s\S]*Make active/);
-  assert.match(dock, /Paused/);
+  assert.doesNotMatch(dock, /Paused|Parked|Skipped by switching/, 'the dock says Inactive and a count, nothing more');
   assert.doesNotMatch(dock, />Idle</);
 }
 
@@ -574,7 +586,7 @@ console.log('State ordering and fast Recheck reconciliation: OK');
     health: { condition: 'usage_current' },
     usage: { available: true, windows: [{ label: 'Gemini 5-hour', used_percent: 20 }] },
   });
-  assert.match(localCard, /local-agy-status[\s\S]*In agy/);
+  assert.doesNotMatch(localCard, /In agy/);
   assert.match(localCard, /Synced locally via agy/);
   assert.match(localCard, /data-act="ag-local-sync"/, 'local agy card should offer on-demand agy PTY sync');
   assert.doesNotMatch(localCard, /data-act="recheck"|data-act="activate"/, 'local agy card must never offer OAuth recheck or activate');

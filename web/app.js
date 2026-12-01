@@ -751,16 +751,16 @@ function accountHTML(account) {
             ${limitMetaHTML(account)}${endingMetaHTML(account)}
             ${bankedBadgeHTML(account)}
           </div>
-          <div class="account-health ${escapeHTML(health.condition)}${isFresh(account, health) ? ' is-fresh' : ''}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(accountHealthText(account, health))}</div>
+          ${healthLineHTML(account, health)}
         </div>
         <div class="actions">
           ${isActive || localAGY ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''} ${account.native_switch_available ? 'title="Switch Claude Code’s native login and Switcher’s Claude proxy"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
           ${localAGY
-            ? `<button class="recheck-btn ${localSyncPending ? 'busy' : ''}" data-act="ag-local-sync" type="button" aria-label="Refresh Antigravity quota via agy" title="Refresh quota via agy" aria-disabled="${localSyncPending}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>
+            ? `<button class="recheck-btn ${localSyncPending ? 'busy' : ''}" data-act="ag-local-sync" type="button" aria-label="${escapeHTML(recheckTitle(health, 'Refresh quota via agy'))}" title="${escapeHTML(recheckTitle(health, 'Refresh quota via agy'))}" aria-disabled="${localSyncPending}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>${recheckAgeHTML(health)}
           </button>`
-            : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>
+            : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="${escapeHTML(recheckTitle(health))}" title="${escapeHTML(recheckTitle(health))}" aria-disabled="${recheckPending}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>${recheckAgeHTML(health)}
           </button>`}
           <button class="account-menu-trigger" data-account-menu type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHTML(account.email)}" title="More account actions">⋯</button>
         </div>
@@ -781,11 +781,9 @@ function inactiveAccountHTML(account) {
         <div class="who">
           <div class="identity-line">
             <div class="email" tabindex="0">${escapeHTML(account.email)}</div>
-            <span class="inactive-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg>Paused</span>
           </div>
           <div class="meta">
             ${plan ? `<span>${escapeHTML(plan)}</span>` : ''}
-            <span class="inactive-note">Skipped by switching &amp; hidden from menu bar</span>
           </div>
         </div>
         <div class="actions">
@@ -804,12 +802,8 @@ function inactiveListHTML(accounts) {
   return `<details class="inactive-list" open>
     <summary class="inactive-head">
       <span class="inactive-head-left">
-        <span class="inactive-head-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6v12M15 6v12"/></svg>
-        </span>
         <span class="inactive-head-title">Inactive</span>
         <span class="inactive-count">${accounts.length}</span>
-        <span class="inactive-head-sub">Parked · not checked or used</span>
       </span>
       <svg class="inactive-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </summary>
@@ -894,7 +888,7 @@ function compactAccountHTML(account) {
         ${limitMetaHTML(account)}${endingMetaHTML(account)}
         ${bankedBadgeHTML(account)}
       </div>
-      <div class="account-health ${escapeHTML(health.condition)}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(accountHealthText(account, health))}</div>
+      ${healthLineHTML(account, health)}
       <div class="compact-windows">${windows}${compactCreditsHTML(account.reset_credits)}</div>
       <div class="compact-actions">
         ${localAGY
@@ -902,7 +896,7 @@ function compactAccountHTML(account) {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>Sync via agy
         </button>`
           : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-disabled="${recheckPending}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>Refresh quota
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>Refresh quota${recheckAgeHTML(health)}
         </button>
         ${isActive ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}`}
       </div>
@@ -937,16 +931,16 @@ function mergedAccountHTML(account) {
             ${limitMetaHTML(account)}${endingMetaHTML(account)}
             ${bankedBadgeHTML(account)}
           </div>
-          <div class="account-health ${escapeHTML(health.condition)}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(accountHealthText(account, health))}</div>
+          ${healthLineHTML(account, health)}
         </div>
         <div class="actions">
           ${isActive || localAGY ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
           ${localAGY
-            ? `<button class="recheck-btn ${localSyncPending ? 'busy' : ''}" data-act="ag-local-sync" type="button" aria-label="Refresh Antigravity quota via agy" title="Refresh quota via agy" aria-disabled="${localSyncPending}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>
+            ? `<button class="recheck-btn ${localSyncPending ? 'busy' : ''}" data-act="ag-local-sync" type="button" aria-label="${escapeHTML(recheckTitle(health, 'Refresh quota via agy'))}" title="${escapeHTML(recheckTitle(health, 'Refresh quota via agy'))}" aria-disabled="${localSyncPending}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>${recheckAgeHTML(health)}
           </button>`
-            : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>
+            : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="${escapeHTML(recheckTitle(health))}" title="${escapeHTML(recheckTitle(health))}" aria-disabled="${recheckPending}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>${recheckAgeHTML(health)}
           </button>`}
           <button class="account-menu-trigger" data-account-menu type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHTML(account.email)}" title="More account actions">⋯</button>
         </div>
@@ -1011,6 +1005,39 @@ function freshnessText(health) {
   return `Updated ${Math.floor(minutes / 60)}h ago`;
 }
 
+// usageAge is how old an account's current usage is, short enough to ride
+// on its refresh button ("now", "3m", "2h"), or '' when it is not current.
+function usageAge(health) {
+  const at = Number(health?.last_usage_success) || 0;
+  if (!at || health?.condition !== 'usage_current') return '';
+  const minutes = Math.floor((Date.now() / 1000 - at) / 60);
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
+  return `${Math.floor(minutes / 1440)}d`;
+}
+
+// healthLineHTML is the card's status line, shown only when something needs
+// saying: current usage is the usual case, and its age is on the refresh
+// button instead.
+function healthLineHTML(account, health) {
+  const syncing = isLocalAGY(account) && ((typeof agLocalSyncPending !== 'undefined' && agLocalSyncPending) || data.antigravity_local?.syncing === true);
+  const quiet = health?.condition === 'usage_current' && !syncing && (!isLocalAGY(account) || (account.usage?.windows?.length && health.last_usage_success));
+  if (quiet) return '';
+  return `<div class="account-health ${escapeHTML(health.condition)}"><span class="health-mark" aria-hidden="true"></span>${escapeHTML(accountHealthText(account, health))}</div>`;
+}
+
+// recheckAgeHTML puts that age on the refresh button, and says it in full on
+// hover.
+function recheckAgeHTML(health) {
+  const age = usageAge(health);
+  return age ? `<span class="recheck-age">${age === 'now' ? 'just now' : `${age} ago`}</span>` : '';
+}
+function recheckTitle(health, action = 'Recheck usage') {
+  const age = usageAge(health);
+  return age ? `${age === 'now' ? 'Updated just now' : `Updated ${age} ago`} · ${action}` : action;
+}
+
 // isFresh says an account's usage is current and under ten minutes old:
 // the expanded card then shows no status line at all.
 function isFresh(account, health) {
@@ -1036,22 +1063,13 @@ function accountHealthText(account, health) {
 }
 
 function accountIdentityHTML(account, active) {
-  const proxyActive = account.id === data.active?.[account.provider];
-  const native = account.native_switch_available === true;
-  const badge = (text, cls = '') => `<span class="account-badge ${cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>${text}</span>`;
-  // One green pill says where the account is in use; Switcher's proxy, when
-  // it is on another account than Claude Code's login, is a quiet note.
-  const via = text => `<span class="account-via proxy-status" title="${text === 'Proxy' ? 'Switcher’s Claude proxy uses this account' : ''}">${text === 'Proxy' ? 'In proxy' : text}</span>`;
-  const indicators = isLocalAGY(account)
-    ? badge('In agy', 'local-agy-status')
-    : account.app_login_available
-    ? (active ? badge('In Antigravity', 'active-status') : '')
-    : native
-    ? `${active ? badge('In Claude Code', 'active-status') : ''}${proxyActive ? (active ? via('+ Proxy') : via('Proxy')) : ''}`
-    : active ? badge(`In ${escapeHTML(PROVIDER_NAMES[account.provider] || 'use')}`, 'active-status') : '';
+  // The card's edge already marks the account in use. Only Claude can be in
+  // use twice over: its proxy on another account than Claude Code's login,
+  // which that account says quietly.
+  const proxyElsewhere = account.native_switch_available === true && !active && account.id === data.active?.[account.provider];
   return `<div class="identity-line">
     <div class="email" tabindex="0">${escapeHTML(account.email)}</div>
-    ${indicators}
+    ${proxyElsewhere ? '<span class="account-via proxy-status" title="Switcher’s Claude proxy uses this account; Claude Code is signed in to another">Proxy</span>' : ''}
   </div>`;
 }
 
