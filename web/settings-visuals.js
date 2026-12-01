@@ -139,7 +139,7 @@ export function bankedResetsRulesHTML(autoReset, logos = {}) {
         <strong>Claude</strong>
         <span class="br-badge">Per account</span>
       </div>
-      <p>Never spent automatically unless you turn it on for a specific account in its <b>⋯</b> menu (weekly or Fable resets).</p>
+      <p>Off unless you turn it on for an account in its <b>⋯</b> menu: at the Fable limit, the weekly one, or both.</p>
     </div>
   </div>`;
 }
@@ -192,7 +192,7 @@ export function accountModesVisualHTML() {
         <strong>Ending soon</strong>
         <span class="set-mode-pill">Used first</span>
       </div>
-      <p>Set a subscription end date in an account’s <b>⋯</b> menu. Switcher uses that account first until it expires so paid days don’t go to waste.</p>
+      <p>Give an account the day its subscription ends and Switcher uses it first, so no paid day goes to waste.</p>
     </div>
     <div class="set-mode-tile is-paused">
       <div class="set-mode-head">
@@ -200,7 +200,7 @@ export function accountModesVisualHTML() {
         <strong>Inactive accounts</strong>
         <span class="set-mode-pill">Parked</span>
       </div>
-      <p>Pause an account from its <b>⋯</b> menu to keep it saved without polling it, switching to it, or showing it in the menu bar. Click <b>Make active</b> anytime.</p>
+      <p>Kept, but never checked, used or shown in the menu bar until you click <b>Make active</b>.</p>
     </div>
   </div>`;
 }
@@ -255,32 +255,37 @@ export function antigravityModeHTML(agLocal = {}, oauthCount = 0, logo = '', hos
         </div>
       </div>`;
   const pausedNote = mode === 'local' && safeOAuthCount > 0
-    ? `<p class="set-foot">${safeOAuthCount} saved Direct OAuth account${safeOAuthCount === 1 ? ' is' : 's are'} paused (zero Google token refreshes or polling). Switch to Direct OAuth anytime if you want to use ${safeOAuthCount === 1 ? 'it' : 'them'} again.</p>`
+    ? `<p class="set-foot">${safeOAuthCount} saved Direct OAuth account${safeOAuthCount === 1 ? ' is' : 's are'} paused: Switcher doesn’t refresh or poll ${safeOAuthCount === 1 ? 'it' : 'them'}.</p>`
     : '';
   const customNote = mode === 'local' && customHook
     ? `<p class="set-foot">Your existing <code>agy</code> <code>statusLine</code> command ${where} was preserved. To feed Switcher from it, pipe its stdin into <code>switcher antigravity-statusline</code>.</p>`
     : '';
   return `
-    <div class="ag-mode-grid" role="radiogroup" aria-label="Antigravity quota mode">
+    <div class="ag-mode-grid ag-mode-segmented" role="radiogroup" aria-label="Antigravity quota mode">
       <button type="button" class="ag-mode-option is-safe" role="radio" aria-checked="${mode === 'local'}" data-ag-mode="local">
         <span class="ag-mode-head">
           <span class="ag-mode-icon">${ICONS.shield}</span>
-          <strong>Safe local (<code>agy</code>)</strong>
+          <strong>Safe local</strong>
           <span class="ag-mode-pill is-safe">Recommended · Zero OAuth</span>
         </span>
-        <span class="ag-mode-copy">Reads quota via <code>agy</code>’s built-in <code>statusLine</code> hook and refreshes automatically every few minutes using the official <code>agy</code> CLI. Switcher never signs in to Google, stores Google tokens, or calls Google’s servers directly.</span>
-        <span class="ag-mode-tradeoff"><b>Tradeoff:</b> shows only the single account signed in to <code>agy</code> ${where}. Works even if you only use T3 Code or Antigravity IDE; no multi-account switching.</span>
+        <span class="ag-mode-copy">Reads <code>agy</code> ${where}. Never signs in to Google.</span>
       </button>
       <button type="button" class="ag-mode-option is-oauth" role="radio" aria-checked="${mode === 'oauth'}" data-ag-mode="oauth">
         <span class="ag-mode-head">
           <span class="ag-mode-icon">${ICONS.key}</span>
-          <strong>Direct OAuth (legacy)</strong>
+          <strong>Direct OAuth</strong>
           <span class="ag-mode-pill is-warn">ToS risk · Multi-account</span>
         </span>
-        <span class="ag-mode-copy">Signs in with Antigravity’s OAuth client and polls Google’s quota endpoint in the background so you can track multiple accounts and click <b>Use in Antigravity</b>.</span>
-        <span class="ag-mode-tradeoff"><b>Risk:</b> unofficial OAuth clients and background polling violate Google’s ToS and have triggered account bans. Opt in only if you accept that risk.</span>
+        <span class="ag-mode-copy">Several accounts and <b>Use in Antigravity</b>, through Google.</span>
       </button>
     </div>
+    <details class="ag-mode-details">
+      <summary>How the two modes differ</summary>
+      <div class="ag-mode-detail-grid">
+        <p><b>Safe local</b> reads quota from <code>agy</code>’s own <code>statusLine</code> and refreshes it with the official <code>agy</code> CLI every few minutes. Switcher never stores Google tokens or calls Google. It shows only the account signed in to <code>agy</code> ${where}.</p>
+        <p><b>Direct OAuth</b> signs in with Antigravity’s OAuth client and polls Google for quota, so you can track several accounts and switch between them. Unofficial clients and background polling go against Google’s terms and have led to account bans: opt in only if you accept that risk.</p>
+      </div>
+    </details>
     ${statusDetail}
     ${customNote}
     ${pausedNote}`;

@@ -646,31 +646,62 @@ function endDateDialog(account) {
   });
 }
 
-function windowHTML(win, providerID, limit = 0) {
+// quotaLevel colours a window by what is left: amber at 20% or less, red
+// at 5% or less, otherwise the provider's own colour.
+function quotaLevel(left) {
+  return left <= 5 ? 'is-empty' : left <= 20 ? 'is-low' : '';
+}
+
+// windowHTML is one quota window as a single row: its name, a bar in the
+// provider's colour, what is left, and when it resets. Each fact shows once;
+// the exact reset time is in the tooltip.
+function windowHTML(win, providerID, limit = 0, label = win.label) {
   const left = Math.max(0, Math.min(100, 100 - win.used_percent));
-  const used = 100 - left;
   const remaining = fmtRemaining(win.resets_at);
   const exact = remaining ? resetTime(win.resets_at) : null;
-  const exactTitle = exact ? ` title="${escapeHTML(exact.title)}"` : '';
-  const recovery = left < 100 && exact ? `<div class="recover"${exactTitle}>↻ +${used}% in ${remaining}</div>` : '';
   const color = PROVIDER_BAR_COLORS[providerID] || 'var(--text)';
-  const fill = left > 0 ? `<div class="fill" style="width:${left}%; background-color:${color}"></div>` : '';
-  const hatch = used > 0 ? `<div class="hatch" style="width:${used}%; color:${color}"></div>` : '';
+  const fill = left > 0 ? `<div class="fill" style="width:${left}%"></div>` : '';
   const reset = exact
-    ? `<time class="reset-badge" datetime="${exact.iso}"${exactTitle}>↻ ${remaining}</time>`
-    : `<span class="reset-badge">${unknownResetText(win.resets_at)}</span>`;
+    ? `<time class="reset-badge" datetime="${exact.iso}" title="${escapeHTML(exact.title)}">${escapeHTML(remaining)}</time>`
+    : `<span class="reset-badge" title="${escapeHTML(unknownResetText(win.resets_at))}">—</span>`;
   return `
-    <div class="window" data-quota-window="${escapeHTML(win.label)}">
-      <div class="win-left">
-        <div class="win-label">${escapeHTML(win.label)}</div>
-        <div class="win-pct ${left <= 20 ? 'low-quota' : ''}">${left}%<span>left</span></div>
-        ${recovery}
-      </div>
-      <div class="win-bar">
-        <div class="bar" role="progressbar" aria-label="${escapeHTML(win.label)} quota remaining" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${left}">${fill}${hatch}${limitZoneHTML(win, limit)}<span class="bar-label"><span class="bar-name">${escapeHTML(PROVIDER_NAMES[providerID] || providerID)}</span><span class="bar-pct">${left}%</span></span></div>
-        ${reset}
-      </div>
+    <div class="qrow ${quotaLevel(left)}" data-quota-window="${escapeHTML(win.label)}" style="--q:${color}">
+      <div class="win-label">${escapeHTML(label)}</div>
+      <div class="win-bar"><div class="bar" role="progressbar" aria-label="${escapeHTML(label)} quota remaining" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${left}">${fill}${limitZoneHTML(win, limit)}</div></div>
+      <div class="win-pct ${left <= 20 ? 'low-quota' : ''}">${left}%<span>left</span></div>
+      ${reset}
     </div>`;
+}
+
+// OTHER_MODELS_PREFIX marks Antigravity's Claude and GPT windows ("C/G
+// 5-hour"); the dashboard has room to call them Claude & GPT.
+const OTHER_MODELS_PREFIX = 'C/G ';
+
+// windowsHTML lays an account's windows out. Antigravity with Claude & GPT
+// quota becomes a grid: a column for Gemini and one for Claude & GPT, a row
+// per window, so the two compare at a glance in the height of one pair.
+function windowsHTML(account) {
+  const windows = account.usage.windows;
+  const others = windows.filter(w => String(w.label).startsWith(OTHER_MODELS_PREFIX));
+  if (account.provider !== 'antigravity' || !others.length) {
+    return `<div class="windows">${windows.map(w => windowHTML(w, account.provider, account.usage_limit)).join('')}</div>`;
+  }
+  const rowName = label => {
+    const bare = String(label).replace(OTHER_MODELS_PREFIX, '');
+    return bare.charAt(0).toUpperCase() + bare.slice(1);
+  };
+  const rows = [];
+  for (const w of windows) {
+    const name = rowName(w.label);
+    let row = rows.find(r => r.name.toLowerCase() === name.toLowerCase());
+    if (!row) rows.push(row = { name });
+    row[others.includes(w) ? 'other' : 'gemini'] = w;
+  }
+  const cell = (w, group, name) => w ? windowHTML(w, account.provider, account.usage_limit, `${group} · ${name}`) : '<div class="qrow qrow-empty"></div>';
+  return `<div class="windows quota-grid">
+    <div class="qg-head"></div><div class="qg-head">Gemini</div><div class="qg-head">Claude &amp; GPT</div>
+    ${rows.map(r => `<div class="qg-label">${escapeHTML(r.name)}</div>${cell(r.gemini, 'Gemini', r.name)}${cell(r.other, 'Claude & GPT', r.name)}`).join('')}
+  </div>`;
 }
 
 function accountHTML(account) {
@@ -686,7 +717,7 @@ function accountHTML(account) {
   const plan = PLAN_NAMES[account.plan] || account.plan || '';
   let windows;
   if (account.usage && account.usage.windows && account.usage.windows.length) {
-    windows = `<div class="windows">${account.usage.windows.map(w => windowHTML(w, account.provider, account.usage_limit)).join('')}</div>`;
+    windows = windowsHTML(account);
   } else if (localAGY) {
     windows = `<div class="unknown">${localSyncPending
       ? 'Syncing quota via <code>agy</code>… Switcher refreshes automatically every few minutes using the official <code>agy</code> CLI with zero Google OAuth.'
@@ -956,8 +987,19 @@ function isLocalAGY(account) {
   return account?.source === 'local_agy';
 }
 
+// freshnessText says how fresh current usage is ("Updated 3m ago"), so the
+// usual case reads as a quiet note instead of a status.
+function freshnessText(health) {
+  const at = Number(health?.last_usage_success) || 0;
+  if (!at) return 'Up to date';
+  const minutes = Math.floor((Date.now() / 1000 - at) / 60);
+  if (minutes < 1) return 'Updated just now';
+  if (minutes < 60) return `Updated ${minutes}m ago`;
+  return `Updated ${Math.floor(minutes / 60)}h ago`;
+}
+
 function accountHealthText(account, health) {
-  if (!isLocalAGY(account)) return healthText(health);
+  if (!isLocalAGY(account)) return health?.condition === 'usage_current' ? freshnessText(health) : healthText(health);
   if ((typeof agLocalSyncPending !== 'undefined' && agLocalSyncPending) || data.antigravity_local?.syncing === true) {
     return 'Syncing via agy…';
   }
@@ -1288,13 +1330,8 @@ function render() {
     const agIsLocal = Boolean(agLocal && agLocal.mode !== 'oauth');
     const agOAuthCount = Number(data.antigravity_oauth_count) || 0;
     const providerAction = agIsLocal
-      ? `<span class="provider-mode-pill" title="Safe local mode — reads quota passively from agy's statusLine with zero Google OAuth">Safe local</span>`
-      : `${providerID === 'antigravity' ? `<span class="provider-mode-pill is-warn" title="Direct OAuth mode — polls Google directly (carries Google ToS risk)">Direct OAuth</span>` : ''}<button class="add-provider" data-add="${escapeHTML(providerID)}">Add account</button>`;
-    const providerNote = providerID !== 'antigravity'
-      ? ''
-      : agIsLocal
-        ? `<p class="provider-note">Safe local mode: reads quota via <code>agy</code>’s built-in statusLine and refreshes automatically using the official <code>agy</code> CLI. Switcher never signs in to Google or calls Google’s servers directly. <button type="button" class="inline-link" data-act="ag-settings">Change mode in Settings</button></p>`
-        : `<p class="provider-note">Direct OAuth mode: Switcher polls Google for Antigravity quota and, only when you click <b>Use in Antigravity</b>, signs <code>agy</code> and the Antigravity app in. Because this uses an unofficial OAuth client, Google’s ToS risk applies. <button type="button" class="inline-link" data-act="ag-settings">Switch to Safe local in Settings</button></p>`;
+      ? `<button type="button" class="provider-mode-pill" data-act="ag-settings" title="Safe local: quota is read from agy on this computer; Switcher never signs in to Google. Click to change.">Safe local</button>`
+      : `${providerID === 'antigravity' ? `<button type="button" class="provider-mode-pill is-warn" data-act="ag-settings" title="Direct OAuth: Switcher reads quota from Google with an unofficial sign-in, which carries a terms-of-service risk. Click to change.">Direct OAuth</button>` : ''}<button class="add-provider" data-add="${escapeHTML(providerID)}">Add account</button>`;
     const emptyBody = agIsLocal
       ? antigravityLocalEmptyHTML(agLocal, agOAuthCount)
       : `<div class="unknown">${inactive.length ? 'No active accounts.' : 'No accounts yet.'}</div>`;
@@ -1313,7 +1350,6 @@ function render() {
             <button data-menu="${escapeHTML(providerID)}" title="Provider options">⋯</button>
           </span>
         </div>
-        ${providerNote}
         ${merge && accounts.length > 1 ? `<div class="account-list merged-list">${accounts.map(mergedAccountHTML).join('')}</div>${mergedWindowsHTML(accounts, providerID)}` : `
         <div class="account-list ${compact && accounts.length ? 'compact-grid' : ''}">
           ${accounts.length ? accounts.map(compact ? compactAccountHTML : accountHTML).join('') : emptyBody}
@@ -3255,18 +3291,18 @@ async function renderSettings() {
       </div>`,
     switching: `
       <div class="settings-card set-ladder-card">
-        <div class="set-card-head"><h3>When an account runs out</h3><p class="settings-sub">Switcher keeps using the account you picked while it has quota. Once it hits 0% or its saved reserve, Switcher follows this order.</p></div>
+        <div class="set-card-head"><h3>When an account runs out</h3><p class="settings-sub">When the account in use runs out or reaches its reserve, Switcher goes down this list.</p></div>
         ${ladderHTML(status.auto_use_reset)}
         <div class="settings-row set-row-icon">
           <span class="set-icon">${LOGOS.claude || ''}</span>
-          <div><strong>Switch Claude automatically</strong><span class="dim">Move Claude Code and Claude Desktop to the Claude account with the most usage left when the active one runs out or hits its reserve.</span></div>
+          <div><strong>Switch Claude automatically</strong><span class="dim">Moves Claude Code and Claude Desktop to the Claude account with the most left.</span></div>
           <label class="switch-wrap"><input type="checkbox" id="auto-switch-claude" aria-label="Switch Claude automatically when an account runs out of usage" ${status.auto_switch_claude !== false ? 'checked' : ''}><span class="switch-visual"></span></label>
         </div>
       </div>
       <div class="settings-card">
-        <div class="set-card-head"><h3>Banked resets</h3><p class="settings-sub">Some plans include banked reset credits that refill your quota right away. Decide whether Switcher may spend them automatically when every paid account is empty.</p></div>
+        <div class="set-card-head"><h3>Banked resets</h3><p class="settings-sub">A banked reset refills an account at once. Choose when Switcher may spend one by itself.</p></div>
         <div class="settings-row">
-          <div><strong>Auto-spend banked resets for Codex</strong><span class="dim">Off by default — when turned on, Switcher spends a Codex account’s banked reset instead of stopping.</span></div>
+          <div><strong>Auto-spend banked resets for Codex</strong><span class="dim">When every Codex account is out, spend a banked reset instead of stopping.</span></div>
           <label class="switch-wrap"><input type="checkbox" id="auto-use-reset" aria-label="Use a banked reset automatically when an account is out of usage" ${status.auto_use_reset ? 'checked' : ''}><span class="switch-visual"></span></label>
         </div>
         ${bankedResetsRulesHTML(status.auto_use_reset, LOGOS)}
@@ -3277,13 +3313,13 @@ async function renderSettings() {
             <h3>Usage reserves</h3>
             <button type="button" class="set-link-btn" data-open-accounts>Set on Accounts →</button>
           </div>
-          <p class="settings-sub">Keep a slice of any account’s weekly quota untouched for apps Switcher doesn’t route (like Claude.ai or ChatGPT web chats). When remaining usage reaches that mark, Switcher moves to another account.</p>
+          <p class="settings-sub">Keep part of an account’s weekly quota for apps Switcher doesn’t route, like claude.ai or ChatGPT on the web.</p>
         </div>
         ${reserveVisualHTML()}
         <p class="set-foot">Configure per account in its <b>⋯</b> menu, from the menu bar, or with <code>switcher limit</code>.</p>
       </div>
       <div class="settings-card">
-        <div class="set-card-head"><h3>Per-account controls</h3><p class="settings-sub">Fine-tune individual accounts from each account’s <b>⋯</b> menu on the Accounts tab.</p></div>
+        <div class="set-card-head"><h3>Per-account controls</h3><p class="settings-sub">Set in each account’s <b>⋯</b> menu on the Accounts tab.</p></div>
         ${accountModesVisualHTML()}
       </div>
       ${code ? `<div class="settings-card">
@@ -3297,9 +3333,9 @@ async function renderSettings() {
         <p class="set-foot">Switcher keeps Claude Code’s tokens in sync and backs up its config in <code>~/.switcher/claude-native/</code>. To recover a revoked login, run <code>/login</code> in Claude Code and import it. Avoid <code>/logout</code> when switching; it can revoke the old token.</p>
       </div>` : ''}
       <div class="settings-card" id="antigravity-mode-card">
-        <div class="set-card-head"><h3>Antigravity</h3><p class="settings-sub">Choose how Switcher reads Antigravity quota${data.remote?.role === 'client' && data.remote.host ? ` on ${escapeHTML(data.remote.host)}` : ''}. Safe local mode is the default so Switcher never touches Google OAuth on your behalf.</p></div>
+        <div class="set-card-head"><h3>Antigravity</h3><p class="settings-sub">How Switcher reads Antigravity quota${data.remote?.role === 'client' && data.remote.host ? ` on ${escapeHTML(data.remote.host)}` : ''}.</p></div>
         <div class="settings-row">
-          <div><strong>Claude &amp; GPT quota</strong><span class="dim">Show the <b>C/G</b> rows, the quota Antigravity's Claude and GPT models share, beside Gemini's <b>5-hour</b> and <b>Weekly</b></span></div>
+          <div><strong>Claude &amp; GPT quota</strong><span class="dim">The quota Antigravity’s Claude and GPT models share, beside Gemini’s. In the menu bar it reads <b>C/G</b>.</span></div>
           <label class="switch-wrap"><input type="checkbox" id="antigravity-other-models" aria-label="Show Antigravity's Claude and GPT quota" ${status.antigravity_other_models !== false ? 'checked' : ''}><span class="switch-visual"></span></label>
         </div>
         <div id="antigravity-mode-body">${antigravityModeHTML(
@@ -3388,6 +3424,7 @@ async function renderSettings() {
               ${updateRunning && updateProgress ? installProgressHTML(updateProgress, update.latest) : ''}</div>`
           : `<button type="button" id="check-updates">Check for updates</button>`}
         <p class="set-about-tag">One harness, all your AI accounts.</p>
+        <p class="set-foot set-about-how">Switcher sends each provider's command line traffic through the account you picked, and moves it to another one when that account runs out. Claude Code's own login is switched with <b>Use in Claude Code</b>; through the Desktop relay, Claude Code keeps its login and uses the picked account.</p>
         <p class="set-foot">Unofficial; not affiliated with Anthropic, OpenAI, xAI, Google or GitHub.</p>
         <div class="set-links">
           <a href="https://github.com/00xmario/switcher" target="_blank" rel="noopener noreferrer">GitHub</a>

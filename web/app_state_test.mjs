@@ -90,7 +90,7 @@ assert.equal(pendingRechecks.has('removed'), false,
 const formatStart = source.indexOf('function resetTime(untilUnix, description = ');
 const formatEnd = source.indexOf('\nfunction toast(', formatStart);
 const limitStart = source.indexOf('// Usage limits: an account keeps');
-const windowStart = source.indexOf('function windowHTML(win, providerID, limit = 0) {');
+const windowStart = source.indexOf('function windowHTML(win, providerID, limit = 0, label = win.label) {');
 const windowEnd = source.indexOf('\nfunction accountHTML(', windowStart);
 assert.ok(formatStart >= 0 && formatEnd > formatStart && limitStart >= 0 && windowStart > limitStart && windowEnd > windowStart);
 const hover = vm.createContext({
@@ -100,17 +100,29 @@ const hover = vm.createContext({
   Date, Intl, Number, Math,
 });
 vm.runInContext(source.slice(formatStart, formatEnd) + '\n' + source.slice(limitStart, windowEnd) +
-  '\nthis.windowHTML = windowHTML;', hover);
+  '\nthis.windowHTML = windowHTML; this.windowsHTML = windowsHTML;', hover);
 const reset = Math.floor(Date.now() / 1000) + 3600;
 const markup = hover.windowHTML({ label: 'Session', used_percent: 20, resets_at: reset }, 'fake');
 assert.match(markup, /<time class="reset-badge" datetime="\d{4}-\d\d-\d\dT[^\"]+Z" title="Provider-reported reset:/);
-assert.match(markup, /<div class="recover" title="Provider-reported reset:/);
+assert.equal(markup.match(/1h/g)?.length, 1, 'the time to the reset shows once');
+assert.doesNotMatch(markup, /class="recover"|bar-name/, 'no repeated refill line or provider name in the bar');
 for (const missing of [null, 0, reset - 7200]) {
   const html = hover.windowHTML({ label: 'Session', used_percent: 20, resets_at: missing }, 'fake');
   assert.doesNotMatch(html, /Provider-reported reset:|<time class="reset-badge"/);
   assert.doesNotMatch(html, /soon|a moment|\+20% in/);
 }
 assert.match(hover.windowHTML({ label: 'Session', used_percent: 100, resets_at: null }, 'fake'), /Reset time not reported/);
+{
+  // Antigravity with Claude & GPT quota: a Gemini column and a Claude & GPT
+  // column, one row per window, never the menu bar's C/G shorthand.
+  const ag = w => ({ label: w, used_percent: 30, resets_at: reset });
+  const grid = hover.windowsHTML({ provider: 'antigravity', usage: { windows: [ag('5-hour'), ag('Weekly'), ag('C/G 5-hour'), ag('C/G weekly')] } });
+  assert.match(grid, /quota-grid[\s\S]*>Gemini<[\s\S]*>Claude &amp; GPT<[\s\S]*qg-label">5-hour<[\s\S]*qg-label">Weekly</);
+  assert.doesNotMatch(grid, />[^<]*C\/G/, "no visible C/G text");
+  assert.equal(grid.match(/qg-label/g).length, 2, 'C/G weekly shares the Weekly row');
+  const plain = hover.windowsHTML({ provider: 'antigravity', usage: { windows: [ag('5-hour'), ag('Weekly')] } });
+  assert.doesNotMatch(plain, /quota-grid/, 'without Claude & GPT windows the rows stay a plain list');
+}
 assert.match(hover.windowHTML({ label: 'Session', used_percent: 100, resets_at: reset - 7200 }, 'fake'), /Reset time passed/);
 
 const accountContext = vm.createContext({
@@ -128,6 +140,7 @@ const accountContext = vm.createContext({
   healthText: () => 'Usage current',
   escapeHTML: hover.escapeHTML,
   windowHTML: w => w.label,
+  windowsHTML: account => account.usage.windows.map(w => w.label).join(''),
   fmtRemaining: seconds => seconds > Date.now() / 1000 ? '1h' : null,
 });
 vm.runInContext(source.slice(formatStart, formatEnd) + '\n' + source.slice(limitStart, windowStart) +
