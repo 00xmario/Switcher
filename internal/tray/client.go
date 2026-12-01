@@ -59,6 +59,9 @@ type State struct {
 	// MenuUsageBars is the dashboard's choice of usage bars in the menu;
 	// unset means on, as in the Mac menu.
 	MenuUsageBars *bool `json:"menu_usage_bars"`
+	// AntigravityOtherModels false leaves out Antigravity's Claude and GPT
+	// windows (labels starting "C/G "); State drops them.
+	AntigravityOtherModels *bool `json:"antigravity_other_models"`
 }
 
 // Account is one account card.
@@ -211,6 +214,15 @@ func (c *Client) State(ctx context.Context) (State, error) {
 	err := c.do(ctx, http.MethodGet, "/api/state", nil, &st)
 	// Inactive accounts are of no interest in the menu bar.
 	st.Accounts = slices.DeleteFunc(st.Accounts, func(a Account) bool { return a.Inactive })
+	if st.AntigravityOtherModels != nil && !*st.AntigravityOtherModels {
+		for i, a := range st.Accounts {
+			if a.Provider == "antigravity" && a.Usage != nil {
+				usage := *a.Usage
+				usage.Windows = slices.DeleteFunc(slices.Clone(usage.Windows), func(w Window) bool { return strings.HasPrefix(w.Label, "C/G ") })
+				st.Accounts[i].Usage = &usage
+			}
+		}
+	}
 	return st, err
 }
 

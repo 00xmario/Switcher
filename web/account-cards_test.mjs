@@ -88,3 +88,17 @@ test('local_agy card renders as read-only without switch or limit controls', () 
   assert.match(html, /Local via agy/);
   assert.doesNotMatch(html, /data-use=|data-limit=/);
 });
+
+test("Antigravity's Claude & GPT rows (C/G) show unless turned off", () => {
+  const ag = {
+    id: 'antigravity-a', provider: 'antigravity', email: 'g@example.com',
+    usage: { windows: [
+      { label: '5-hour', used_percent: 3 }, { label: 'Weekly', used_percent: 59 },
+      { label: 'C/G 5-hour', used_percent: 0 }, { label: 'C/G weekly', used_percent: 50 },
+    ] },
+  };
+  assert.match(stateHTML({ accounts: [ag] }, now), /C\/G weekly/);
+  const hidden = stateHTML({ accounts: [ag], antigravity_other_models: false }, now);
+  assert.doesNotMatch(hidden, /C\/G/);
+  assert.match(hidden, /Weekly/);
+});

@@ -216,7 +216,11 @@ function providerHeadHTML(p) {
 export function stateHTML(state, now = Date.now() / 1000, view = phoneView) {
   const hidden = new Set(state.hidden || []);
   // Inactive accounts are kept in Switcher but of no interest here.
-  const shown = (state.accounts || []).filter(a => a.inactive !== true);
+  const hideOthers = state.antigravity_other_models === false;
+  const shown = (state.accounts || []).filter(a => a.inactive !== true).map(a =>
+    hideOthers && a.provider === 'antigravity' && a.usage?.windows
+      ? { ...a, usage: { ...a.usage, windows: a.usage.windows.filter(w => !String(w.label).startsWith('C/G ')) } }
+      : a);
   const order = [...(state.order || [])];
   for (const a of shown) if (!order.includes(a.provider)) order.push(a.provider);
   const groups = order.filter(p => !hidden.has(p)).map(p => {

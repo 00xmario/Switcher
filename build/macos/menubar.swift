@@ -98,7 +98,7 @@ struct Account: Codable, Equatable {
     let plan: String?
     let active: Bool
     let exhausted_until: Double?
-    let usage: Usage?
+    var usage: Usage?
     let reset_credits: ResetCredits?
     var native_switch_available: Bool? = nil
     var native_active: Bool? = nil
@@ -234,24 +234,35 @@ struct AppState: Codable, Equatable {
     var awake: AwakeState? = nil
     var remote: RemoteInfo? = nil
     var handed_back: Bool? = nil
+    // false hides Antigravity's Claude and GPT windows ("C/G ...").
+    var antigravity_other_models: Bool? = nil
 
     func withUpdate(_ info: UpdateInfo) -> AppState {
         AppState(accounts: accounts, order: order, hidden: hidden, version: version,
             update: info, menu_usage_bars: menu_usage_bars, reset_notifications: reset_notifications, awake: awake,
-            remote: remote, handed_back: handed_back)
+            remote: remote, handed_back: handed_back, antigravity_other_models: antigravity_other_models)
     }
 
-    // withoutInactive leaves out the accounts the user made inactive.
+    // withoutInactive leaves out the accounts the user made inactive, and
+    // Antigravity's Claude and GPT windows when the settings hide them.
     func withoutInactive() -> AppState {
-        AppState(accounts: accounts.filter { $0.inactive != true }, order: order, hidden: hidden, version: version,
+        let hideOthers = antigravity_other_models == false
+        let shown = accounts.filter { $0.inactive != true }.map { account -> Account in
+            guard hideOthers, account.provider == "antigravity", let usage = account.usage else { return account }
+            var trimmed = account
+            trimmed.usage = Usage(available: usage.available,
+                                  windows: usage.windows?.filter { !$0.label.hasPrefix("C/G ") })
+            return trimmed
+        }
+        return AppState(accounts: shown, order: order, hidden: hidden, version: version,
             update: update, menu_usage_bars: menu_usage_bars, reset_notifications: reset_notifications, awake: awake,
-            remote: remote, handed_back: handed_back)
+            remote: remote, handed_back: handed_back, antigravity_other_models: antigravity_other_models)
     }
 
     func withAwake(_ state: AwakeState) -> AppState {
         AppState(accounts: accounts, order: order, hidden: hidden, version: version,
             update: update, menu_usage_bars: menu_usage_bars, reset_notifications: reset_notifications, awake: state,
-            remote: remote, handed_back: handed_back)
+            remote: remote, handed_back: handed_back, antigravity_other_models: antigravity_other_models)
     }
 
     // The paired host this Mac can use or work without, if any.

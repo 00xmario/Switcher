@@ -346,6 +346,40 @@ type quotaSummary struct {
 	} `json:"groups"`
 }
 
+// OtherModelsPrefix starts the labels of the windows Antigravity shares
+// among its third-party models (Claude and GPT): "C/G 5-hour", "C/G weekly".
+const OtherModelsPrefix = "C/G "
+
+// ShortLabel names a window as the account card shows it: Gemini's, the
+// models Antigravity is about, plainly ("5-hour", "Weekly"), Claude and
+// GPT's shared ones with OtherModelsPrefix. It also shortens the long labels
+// of earlier readings ("Gemini 5-hour", "Claude & GPT weekly").
+func ShortLabel(label string) string {
+	trimmed := strings.TrimSpace(label)
+	low := strings.ToLower(trimmed)
+	var window string
+	for _, w := range []string{"5-hour", "weekly", "daily"} {
+		if strings.HasSuffix(low, w) {
+			window = w
+			break
+		}
+	}
+	if window == "" {
+		return label
+	}
+	group := strings.ToLower(strings.TrimSpace(trimmed[:len(trimmed)-len(window)]))
+	switch {
+	case group == "" || strings.HasPrefix(group, "gemini"):
+		return strings.ToUpper(window[:1]) + window[1:]
+	case strings.HasPrefix(group, "c/g") || strings.Contains(group, "claude") || strings.Contains(group, "gpt") || group == "3p" || strings.Contains(group, "third"):
+		return OtherModelsPrefix + window
+	}
+	return label
+}
+
+// OtherModels reports a window shared by Antigravity's Claude and GPT models.
+func OtherModels(label string) bool { return strings.HasPrefix(label, OtherModelsPrefix) }
+
 // windowName names a quota bucket's window for the account card.
 func windowName(window string) string {
 	switch w := strings.ToLower(strings.TrimSpace(window)); {
@@ -391,7 +425,7 @@ func (q *quotaSummary) windows() []provider.UsageWindow {
 			} else if b.DisplayName != "" && b.DisplayName != g.DisplayName {
 				label = strings.TrimSpace(label + " " + b.DisplayName)
 			}
-			window := provider.UsageWindow{Label: label, UsedPercent: used}
+			window := provider.UsageWindow{Label: ShortLabel(label), UsedPercent: used}
 			if t, err := time.Parse(time.RFC3339, reset); err == nil {
 				window.ResetsAt = t.Unix()
 			}

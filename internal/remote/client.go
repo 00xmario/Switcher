@@ -1101,7 +1101,7 @@ type LocalState func(r *http.Request) map[string]any
 
 // localStateKeys stay this Mac's own in the merged /api/state.
 var localStateKeys = []string{"version", "update", "desktop_relay", "hub_url", "hub_management_key",
-	"menu_usage_bars", "reset_notifications", "compact_accounts", "merge_accounts", "auto_switch", "awake",
+	"menu_usage_bars", "antigravity_other_models", "reset_notifications", "compact_accounts", "merge_accounts", "auto_switch", "awake",
 	"platform", "handed_back", "autostart"}
 
 // Middleware sends account and provider traffic to the host while connected.

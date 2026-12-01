@@ -235,13 +235,13 @@ func bucketLabel(id string) string {
 	low := strings.ToLower(cleanShort(id, 64))
 	switch low {
 	case "gemini-5h":
-		return "Gemini 5-hour"
+		return "5-hour"
 	case "gemini-weekly":
-		return "Gemini weekly"
+		return "Weekly"
 	case "3p-5h", "claude-5h":
-		return "Claude & GPT 5-hour"
+		return OtherModelsPrefix + "5-hour"
 	case "3p-weekly", "claude-weekly":
-		return "Claude & GPT weekly"
+		return OtherModelsPrefix + "weekly"
 	}
 	parts := strings.FieldsFunc(low, func(r rune) bool { return r == '-' || r == '_' })
 	if len(parts) == 0 {
@@ -260,7 +260,7 @@ func bucketLabel(id string) string {
 			}
 		}
 	}
-	return strings.Join(parts, " ")
+	return ShortLabel(strings.Join(parts, " "))
 }
 
 func isBidiRune(r rune) bool {

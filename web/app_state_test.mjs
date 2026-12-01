@@ -254,6 +254,7 @@ const renderContext = vm.createContext({
   accountHTML: account => `expanded-${account.id}`,
   compactAccountHTML: account => `compact-${account.id}`,
   inactiveListHTML: accounts => accounts.map(a => `inactive-${a.id}`).join(''),
+  withShownWindows: account => account,
 });
 const renderStart = source.indexOf('function render() {');
 const renderEnd = source.indexOf('\n/* ---------- usage ---------- */', renderStart);

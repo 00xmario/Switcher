@@ -82,7 +82,7 @@ func (a *API) localAntigravityAccountView(ctx context.Context, preferences setti
 	if hasSnap && len(snap.Windows) > 0 {
 		v.Usage = &provider.Usage{
 			Available: true,
-			Windows:   snap.Windows,
+			Windows:   antigravityWindows(snap.Windows),
 			Plan:      snap.Plan,
 		}
 		cond := "usage_current"
@@ -288,4 +288,15 @@ func (a *API) handleAntigravityMode(w http.ResponseWriter, r *http.Request) {
 		"status":            "ok",
 		"antigravity_local": a.antigravityLocalStatus(r.Context(), a.preferenceSnapshot()),
 	})
+}
+
+// antigravityWindows names Antigravity's windows as the cards show them,
+// also those of a reading taken before the short names (antigravity.ShortLabel).
+func antigravityWindows(windows []provider.UsageWindow) []provider.UsageWindow {
+	out := make([]provider.UsageWindow, len(windows))
+	for i, w := range windows {
+		w.Label = antigravity.ShortLabel(w.Label)
+		out[i] = w
+	}
+	return out
 }

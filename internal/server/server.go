@@ -662,6 +662,11 @@ func viewBaseWithSettings(a *API, acc store.Account, preferences settings.Settin
 	if v.Inactive {
 		v.Usage = nil
 	}
+	if v.Usage != nil && acc.Provider == "antigravity" {
+		usage := *v.Usage
+		usage.Windows = antigravityWindows(usage.Windows)
+		v.Usage = &usage
+	}
 	if v.Usage != nil && v.Usage.Plan != "" {
 		v.Plan = v.Usage.Plan
 	}
@@ -804,16 +809,17 @@ func (a *API) stateView(r *http.Request) (int, any) {
 func (a *API) LocalStateFields(r *http.Request) map[string]any {
 	preferences := a.preferenceSnapshot()
 	fields := map[string]any{
-		"hub_url":             "http://127.0.0.1:8787",
-		"version":             a.Version,
-		"update":              a.UpdateState(),
-		"menu_usage_bars":     preferences.MenuUsageBars == nil || *preferences.MenuUsageBars,
-		"reset_notifications": preferences.ResetNotifications,
-		"compact_accounts":    preferences.CompactAccounts,
-		"merge_accounts":      preferences.MergeAccounts,
-		"desktop_relay":       a.desktopRelayStatus(),
-		"platform":            runtime.GOOS,
-		"handed_back":         a.handedBack(),
+		"hub_url":                  "http://127.0.0.1:8787",
+		"version":                  a.Version,
+		"update":                   a.UpdateState(),
+		"menu_usage_bars":          preferences.MenuUsageBars == nil || *preferences.MenuUsageBars,
+		"antigravity_other_models": preferences.AntigravityOtherModels == nil || *preferences.AntigravityOtherModels,
+		"reset_notifications":      preferences.ResetNotifications,
+		"compact_accounts":         preferences.CompactAccounts,
+		"merge_accounts":           preferences.MergeAccounts,
+		"desktop_relay":            a.desktopRelayStatus(),
+		"platform":                 runtime.GOOS,
+		"handed_back":              a.handedBack(),
 	}
 	if state, ok := a.awakeState(); ok {
 		fields["awake"] = state
@@ -988,21 +994,22 @@ func (a *API) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := map[string]any{
-		"auth_enabled":        a.Settings.Enabled(),
-		"password_set":        a.Settings.HasPassword(),
-		"menu_usage_bars":     a.Settings.MenuUsageBars(),
-		"reset_notifications": st.ResetNotifications,
-		"compact_accounts":    st.CompactAccounts,
-		"merge_accounts":      st.MergeAccounts,
-		"auto_use_reset":      st.AutoUseReset,
-		"auto_switch_claude":  a.Settings.AutoSwitchClaude(),
-		"antigravity_mode":    a.antigravityMode(st),
-		"bind_lan":            st.BindLAN,
-		"lan_active":          LANListenerActive(),
-		"tls":                 st.TLS,
-		"lan_ip":              LANAddress(),
-		"sessions":            a.Settings.SessionCount(),
-		"device_token_set":    a.Settings.HasDeviceToken(),
+		"auth_enabled":             a.Settings.Enabled(),
+		"password_set":             a.Settings.HasPassword(),
+		"menu_usage_bars":          a.Settings.MenuUsageBars(),
+		"antigravity_other_models": a.Settings.AntigravityOtherModels(),
+		"reset_notifications":      st.ResetNotifications,
+		"compact_accounts":         st.CompactAccounts,
+		"merge_accounts":           st.MergeAccounts,
+		"auto_use_reset":           st.AutoUseReset,
+		"auto_switch_claude":       a.Settings.AutoSwitchClaude(),
+		"antigravity_mode":         a.antigravityMode(st),
+		"bind_lan":                 st.BindLAN,
+		"lan_active":               LANListenerActive(),
+		"tls":                      st.TLS,
+		"lan_ip":                   LANAddress(),
+		"sessions":                 a.Settings.SessionCount(),
+		"device_token_set":         a.Settings.HasDeviceToken(),
 	}
 	if native, ok := a.Providers["claude"].(provider.NativeLoginProvider); ok {
 		response["claude_code"] = native.NativeStatus()
@@ -1194,20 +1201,21 @@ func (a *API) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
 	st := a.Settings.Load()
 	lanActive := LANListenerActive()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"auth_enabled":        st.AuthEnabled,
-		"bind_lan":            lanActive,
-		"bind_pending":        st.BindLAN && !lanActive,
-		"lan_active":          lanActive,
-		"tls":                 st.TLS,
-		"lan_ip":              LANAddress(),
-		"password_set":        st.PasswordHash != "",
-		"menu_usage_bars":     a.Settings.MenuUsageBars(),
-		"reset_notifications": st.ResetNotifications,
-		"compact_accounts":    st.CompactAccounts,
-		"merge_accounts":      st.MergeAccounts,
-		"auto_use_reset":      st.AutoUseReset,
-		"auto_switch_claude":  a.Settings.AutoSwitchClaude(),
-		"antigravity_mode":    a.antigravityMode(st),
+		"auth_enabled":             st.AuthEnabled,
+		"bind_lan":                 lanActive,
+		"bind_pending":             st.BindLAN && !lanActive,
+		"lan_active":               lanActive,
+		"tls":                      st.TLS,
+		"lan_ip":                   LANAddress(),
+		"password_set":             st.PasswordHash != "",
+		"menu_usage_bars":          a.Settings.MenuUsageBars(),
+		"antigravity_other_models": a.Settings.AntigravityOtherModels(),
+		"reset_notifications":      st.ResetNotifications,
+		"compact_accounts":         st.CompactAccounts,
+		"merge_accounts":           st.MergeAccounts,
+		"auto_use_reset":           st.AutoUseReset,
+		"auto_switch_claude":       a.Settings.AutoSwitchClaude(),
+		"antigravity_mode":         a.antigravityMode(st),
 	})
 }
 
@@ -1216,15 +1224,16 @@ func (a *API) handleSettingsPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		BindLAN            *bool   `json:"bind_lan"`
-		TLS                *bool   `json:"tls"`
-		MenuUsageBars      *bool   `json:"menu_usage_bars"`
-		ResetNotifications *bool   `json:"reset_notifications"`
-		CompactAccounts    *bool   `json:"compact_accounts"`
-		MergeAccounts      *bool   `json:"merge_accounts"`
-		AutoUseReset       *bool   `json:"auto_use_reset"`
-		AutoSwitchClaude   *bool   `json:"auto_switch_claude"`
-		AntigravityMode    *string `json:"antigravity_mode"`
+		BindLAN                *bool   `json:"bind_lan"`
+		TLS                    *bool   `json:"tls"`
+		MenuUsageBars          *bool   `json:"menu_usage_bars"`
+		AntigravityOtherModels *bool   `json:"antigravity_other_models"`
+		ResetNotifications     *bool   `json:"reset_notifications"`
+		CompactAccounts        *bool   `json:"compact_accounts"`
+		MergeAccounts          *bool   `json:"merge_accounts"`
+		AutoUseReset           *bool   `json:"auto_use_reset"`
+		AutoSwitchClaude       *bool   `json:"auto_switch_claude"`
+		AntigravityMode        *string `json:"antigravity_mode"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -1258,6 +1267,9 @@ func (a *API) handleSettingsPatch(w http.ResponseWriter, r *http.Request) {
 		st.BindLAN, st.TLS = bindLAN, tlsEnabled
 		if body.MenuUsageBars != nil {
 			st.MenuUsageBars = body.MenuUsageBars
+		}
+		if body.AntigravityOtherModels != nil {
+			st.AntigravityOtherModels = body.AntigravityOtherModels
 		}
 		if body.ResetNotifications != nil {
 			st.ResetNotifications = *body.ResetNotifications

@@ -29,17 +29,20 @@ const SessionMaxAge = 30 * 24 * time.Hour
 // Settings mirrors settings.json. Missing file means all defaults: auth
 // disabled, loopback binding, no TLS.
 type Settings struct {
-	AuthEnabled        bool   `json:"auth_enabled"`
-	PasswordSalt       string `json:"password_salt,omitempty"` // hex
-	PasswordHash       string `json:"password_hash,omitempty"` // hex of the PBKDF2 output
-	Iterations         int    `json:"iterations,omitempty"`
-	BindLAN            bool   `json:"bind_lan,omitempty"`
-	TLS                bool   `json:"tls,omitempty"`             // the LAN listener is TLS-only
-	MenuUsageBars      *bool  `json:"menu_usage_bars,omitempty"` // nil means on
-	ResetNotifications bool   `json:"reset_notifications,omitempty"`
-	CompactAccounts    bool   `json:"compact_accounts,omitempty"`
-	MergeAccounts      bool   `json:"merge_accounts,omitempty"` // one card per quota window with every account's bar
-	AutoUseReset       bool   `json:"auto_use_reset,omitempty"` // spend a banked reset when an account runs out
+	AuthEnabled   bool   `json:"auth_enabled"`
+	PasswordSalt  string `json:"password_salt,omitempty"` // hex
+	PasswordHash  string `json:"password_hash,omitempty"` // hex of the PBKDF2 output
+	Iterations    int    `json:"iterations,omitempty"`
+	BindLAN       bool   `json:"bind_lan,omitempty"`
+	TLS           bool   `json:"tls,omitempty"`             // the LAN listener is TLS-only
+	MenuUsageBars *bool  `json:"menu_usage_bars,omitempty"` // nil means on
+	// AntigravityOtherModels shows the windows Antigravity's Claude and GPT
+	// models share (C/G) beside Gemini's; nil means on.
+	AntigravityOtherModels *bool `json:"antigravity_other_models,omitempty"`
+	ResetNotifications     bool  `json:"reset_notifications,omitempty"`
+	CompactAccounts        bool  `json:"compact_accounts,omitempty"`
+	MergeAccounts          bool  `json:"merge_accounts,omitempty"` // one card per quota window with every account's bar
+	AutoUseReset           bool  `json:"auto_use_reset,omitempty"` // spend a banked reset when an account runs out
 	// AutoSwitchClaude moves Claude Code's login and Claude Desktop
 	// conversations off an account that runs out of usage. nil means on.
 	AutoSwitchClaude *bool `json:"auto_switch_claude,omitempty"`
@@ -134,6 +137,10 @@ func cloneSettings(st Settings) Settings {
 		value := *st.MenuUsageBars
 		st.MenuUsageBars = &value
 	}
+	if st.AntigravityOtherModels != nil {
+		value := *st.AntigravityOtherModels
+		st.AntigravityOtherModels = &value
+	}
 	if st.AutoSwitchClaude != nil {
 		value := *st.AutoSwitchClaude
 		st.AutoSwitchClaude = &value
@@ -224,6 +231,13 @@ func (s *Store) Enabled() bool {
 // Existing installs have no setting, so the bars default to on.
 func (s *Store) MenuUsageBars() bool {
 	value := s.Load().MenuUsageBars
+	return value == nil || *value
+}
+
+// AntigravityOtherModels reports whether cards show Antigravity's Claude and
+// GPT windows (C/G) beside Gemini's. On unless turned off.
+func (s *Store) AntigravityOtherModels() bool {
+	value := s.Load().AntigravityOtherModels
 	return value == nil || *value
 }
 

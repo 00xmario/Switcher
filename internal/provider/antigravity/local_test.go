@@ -47,14 +47,14 @@ func TestIngestStatusLineValidAndPreservesEmptyTicks(t *testing.T) {
 		t.Fatalf("len(Windows) = %d, want 3: %+v", len(snap.Windows), snap.Windows)
 	}
 	// Deterministic bucket order: gemini-5h, gemini-weekly, 3p-weekly.
-	if snap.Windows[0].Label != "Gemini 5-hour" || snap.Windows[0].UsedPercent != 50 || snap.Windows[0].ResetsAt != now.Unix()+3600 {
+	if snap.Windows[0].Label != "5-hour" || snap.Windows[0].UsedPercent != 50 || snap.Windows[0].ResetsAt != now.Unix()+3600 {
 		t.Fatalf("window[0] = %+v", snap.Windows[0])
 	}
-	if snap.Windows[1].Label != "Gemini weekly" || snap.Windows[1].UsedPercent != 25 {
+	if snap.Windows[1].Label != "Weekly" || snap.Windows[1].UsedPercent != 25 {
 		t.Fatalf("window[1] = %+v", snap.Windows[1])
 	}
 	// Non-zero remaining fraction clamps used_percent to at most 99%.
-	if snap.Windows[2].Label != "Claude & GPT weekly" || snap.Windows[2].UsedPercent != 99 {
+	if snap.Windows[2].Label != "C/G weekly" || snap.Windows[2].UsedPercent != 99 {
 		t.Fatalf("window[2] = %+v", snap.Windows[2])
 	}
 

@@ -1249,6 +1249,13 @@ function updateBannerHTML() {
     </div>`;
 }
 
+// withShownWindows leaves out Antigravity's Claude and GPT windows (C/G)
+// when the settings say so; the account itself is left as it is.
+function withShownWindows(account) {
+  if (data.antigravity_other_models !== false || account.provider !== 'antigravity' || !account.usage?.windows) return account;
+  return { ...account, usage: { ...account.usage, windows: account.usage.windows.filter(w => !String(w.label).startsWith('C/G ')) } };
+}
+
 function render() {
   if (authState.locked) return;
   const compact = data.compact_accounts === true;
@@ -1260,7 +1267,7 @@ function render() {
     ? document.activeElement.closest('.account')?.dataset.id
     : activeAccountMenu?.anchor.closest('.account')?.dataset.id;
   const byProvider = new Map();
-  for (const a of data.accounts) {
+  for (const a of data.accounts.map(withShownWindows)) {
     if (!byProvider.has(a.provider)) byProvider.set(a.provider, []);
     byProvider.get(a.provider).push(a);
   }
@@ -3291,6 +3298,10 @@ async function renderSettings() {
       </div>` : ''}
       <div class="settings-card" id="antigravity-mode-card">
         <div class="set-card-head"><h3>Antigravity</h3><p class="settings-sub">Choose how Switcher reads Antigravity quota${data.remote?.role === 'client' && data.remote.host ? ` on ${escapeHTML(data.remote.host)}` : ''}. Safe local mode is the default so Switcher never touches Google OAuth on your behalf.</p></div>
+        <div class="settings-row">
+          <div><strong>Claude &amp; GPT quota</strong><span class="dim">Show the <b>C/G</b> rows, the quota Antigravity's Claude and GPT models share, beside Gemini's <b>5-hour</b> and <b>Weekly</b></span></div>
+          <label class="switch-wrap"><input type="checkbox" id="antigravity-other-models" aria-label="Show Antigravity's Claude and GPT quota" ${status.antigravity_other_models !== false ? 'checked' : ''}><span class="switch-visual"></span></label>
+        </div>
         <div id="antigravity-mode-body">${antigravityModeHTML(
           data.antigravity_local || (data.remote?.role === 'client' ? { mode: 'oauth' } : { mode: status.antigravity_mode || 'local' }),
           Number(data.antigravity_oauth_count) || 0,
@@ -3516,6 +3527,24 @@ async function renderSettings() {
       toast(err.message);
     } finally {
       group.querySelectorAll('[data-account-layout]').forEach(b => { b.disabled = false; });
+    }
+  });
+
+  const otherModels = settingsPage.querySelector('#antigravity-other-models');
+  otherModels?.addEventListener('change', async () => {
+    try {
+      const res = await fetchWithCSRF('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ antigravity_other_models: otherModels.checked }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not save setting');
+      data = { ...data, antigravity_other_models: otherModels.checked };
+      render();
+      toast(otherModels.checked ? 'Showing Claude & GPT quota (C/G)' : 'Hiding Claude & GPT quota');
+    } catch (err) {
+      otherModels.checked = !otherModels.checked;
+      toast(err.message);
     }
   });
 

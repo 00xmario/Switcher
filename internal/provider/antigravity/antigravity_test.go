@@ -330,13 +330,13 @@ func TestUsageQuotaSummary(t *testing.T) {
 	if !usage.Available || len(usage.Windows) != 2 {
 		t.Fatalf("unexpected usage: %+v", usage)
 	}
-	if usage.Windows[0].Label != "Gemini 5-hour" || usage.Windows[0].UsedPercent != 75 {
+	if usage.Windows[0].Label != "5-hour" || usage.Windows[0].UsedPercent != 75 {
 		t.Fatalf("window 0 = %+v", usage.Windows[0])
 	}
 	if usage.Plan != "google_ai_ultra" {
 		t.Fatalf("plan %q, want the paid tier", usage.Plan)
 	}
-	if usage.Windows[1].Label != "Gemini weekly" || usage.Windows[1].UsedPercent != 100 {
+	if usage.Windows[1].Label != "Weekly" || usage.Windows[1].UsedPercent != 100 {
 		t.Fatalf("window 1 = %+v", usage.Windows[1])
 	}
 	if usage.Windows[0].ResetsAt == 0 {
@@ -500,5 +500,22 @@ func TestPlanOf(t *testing.T) {
 		if got := planOf(tc.c); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.c, got, tc.want)
 		}
+	}
+}
+
+// Cards name Gemini's windows plainly and Claude and GPT's with C/G, also
+// for readings taken with the long names.
+func TestShortLabel(t *testing.T) {
+	for in, want := range map[string]string{
+		"Gemini 5-hour": "5-hour", "Gemini weekly": "Weekly", "Gemini 3 Pro weekly": "Weekly",
+		"Claude & GPT 5-hour": "C/G 5-hour", "Claude & GPT weekly": "C/G weekly", "3p weekly": "C/G weekly",
+		"C/G weekly": "C/G weekly", "Weekly": "Weekly", "5-hour": "5-hour", "Something": "Something",
+	} {
+		if got := ShortLabel(in); got != want {
+			t.Errorf("ShortLabel(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if !OtherModels("C/G 5-hour") || OtherModels("Weekly") {
+		t.Fatal("OtherModels")
 	}
 }

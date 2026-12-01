@@ -19,8 +19,8 @@ import (
 const resetFixture = `{"five_hour":{"utilization":40},"cedar_ember":{"eligible":true,"at_limit":false,
  "next_grant_id":"weekly_gift",
  "grants":[
-  {"id":"fable_gift","label":"Fable reset","resets_total":2,"resets_left":2,"ends_at":"2026-12-01T00:00:00Z","starts_at":"2026-11-01T00:00:00Z","usable_now":false,"use_requires_limit":true,"gives_back_weekly":true,"clears":["seven_day_omelette"]},
-  {"id":"weekly_gift","label":"","type":"weekly","resets_total":1,"resets_left":1,"ends_at":"2026-12-20T00:00:00Z","usable_now":true,"use_requires_limit":false},
+  {"id":"fable_gift","label":"Fable reset","resets_total":2,"resets_left":2,"ends_at":"2099-12-01T00:00:00Z","starts_at":"2026-11-01T00:00:00Z","usable_now":false,"use_requires_limit":true,"gives_back_weekly":true,"clears":["seven_day_omelette"]},
+  {"id":"weekly_gift","label":"","type":"weekly","resets_total":1,"resets_left":1,"ends_at":"2099-12-20T00:00:00Z","usable_now":true,"use_requires_limit":false},
   {"id":"spent","label":"Old","resets_total":1,"resets_left":0,"usable_now":true},
   {"id":"paused_one","label":"Paused","resets_total":1,"resets_left":1,"paused":true},
   {"id":"gone","label":"Expired","resets_total":1,"resets_left":1,"ends_at":"2020-01-01T00:00:00Z"},
@@ -62,7 +62,7 @@ func TestParseResetCreditsOrdersAndNames(t *testing.T) {
 	if !strings.HasPrefix(credits[1].ID, "1-") || !strings.HasPrefix(credits[2].ID, "2-") {
 		t.Fatalf("fable credits numbered %q, %q", credits[1].ID, credits[2].ID)
 	}
-	if credits[1].ExpiresAt != time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Unix() {
+	if credits[1].ExpiresAt != time.Date(2099, 12, 1, 0, 0, 0, 0, time.UTC).Unix() {
 		t.Fatalf("expiry %d", credits[1].ExpiresAt)
 	}
 }
