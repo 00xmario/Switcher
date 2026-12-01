@@ -705,7 +705,13 @@ func TestCodexHistoryIsReadFromTheAccounts(t *testing.T) {
 	if days := read(); days["2026-06-01"] != 9000 {
 		t.Fatalf("days %+v", days)
 	}
-	if again, _ := usage.OpenCodexHistory(path).Days(); again["2026-06-01"] != 9000 {
+	// The days are in memory as each account is read; the file is written
+	// once the whole read ends, so wait for it as well.
+	var again map[string]int64
+	for again, _ = usage.OpenCodexHistory(path).Days(); again["2026-06-01"] != 9000 && time.Now().Before(deadline); again, _ = usage.OpenCodexHistory(path).Days() {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if again["2026-06-01"] != 9000 {
 		t.Fatalf("not kept: %+v", again)
 	}
 }
