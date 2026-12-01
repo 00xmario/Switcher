@@ -6,14 +6,14 @@ const providerNames = { codex: 'Codex', claude: 'Claude', grok: 'Grok', opencode
 const bars = colors => Object.fromEntries(THEME_PROVIDERS.map((id, i) => [id, colors[i]]));
 export const THEME_PRESETS = [
   { id: 'graphite', name: 'Graphite', description: 'Cool charcoal, quiet mint', corners: 'soft', buttons: 'outline',
-    light: { page: '#f5f6f8', surface: '#ffffff', accent: '#267653', bars: bars(['#368361', '#b76b4c', '#626c7c', '#478887', '#6a64c4', '#5279b8', '#6c7999']) },
-    dark: { page: '#101318', surface: '#1a1f26', accent: '#7bd1a6', bars: bars(['#73bd99', '#df9e80', '#a8b3c6', '#74bcb9', '#a7a2f2', '#89b0ed', '#a2b3dc']) } },
+    light: { page: '#f5f6f8', surface: '#ffffff', accent: '#267653', bars: bars(['#3f6f9e', '#b76b4c', '#626c7c', '#478887', '#6a64c4', '#5279b8', '#6c7999']) },
+    dark: { page: '#101318', surface: '#1a1f26', accent: '#7bd1a6', bars: bars(['#8fb4dc', '#df9e80', '#a8b3c6', '#74bcb9', '#a7a2f2', '#89b0ed', '#a2b3dc']) } },
   { id: 'tide', name: 'Tide', description: 'Deep blue, clean edges', corners: 'round', buttons: 'filled',
-    light: { page: '#f0f5fb', surface: '#ffffff', accent: '#285d9c', bars: bars(['#477dbd', '#b2795d', '#677e9d', '#358a98', '#43896f', '#607fc3', '#587baf']) },
-    dark: { page: '#0c1623', surface: '#142336', accent: '#83b9ef', bars: bars(['#82b4ee', '#e0b093', '#a4b9d5', '#6fc2d1', '#80c8ac', '#a3b3f0', '#83b1ce']) } },
+    light: { page: '#f0f5fb', surface: '#ffffff', accent: '#285d9c', bars: bars(['#8a6fb8', '#b2795d', '#677e9d', '#358a98', '#43896f', '#607fc3', '#587baf']) },
+    dark: { page: '#0c1623', surface: '#142336', accent: '#83b9ef', bars: bars(['#b9a4ec', '#e0b093', '#a4b9d5', '#6fc2d1', '#80c8ac', '#a3b3f0', '#83b1ce']) } },
   { id: 'ember', name: 'Ember', description: 'Warm stone, copper details', corners: 'square', buttons: 'outline',
-    light: { page: '#f7f3ee', surface: '#fffdf9', accent: '#9c512d', bars: bars(['#a26c48', '#b3663f', '#887262', '#6d8674', '#778855', '#687d9e', '#94736e']) },
-    dark: { page: '#181411', surface: '#251e19', accent: '#e8ad7d', bars: bars(['#d2a67b', '#e4a078', '#bdab97', '#a4b8a0', '#bdc092', '#a6b6d0', '#c2a09a']) } },
+    light: { page: '#f7f3ee', surface: '#fffdf9', accent: '#9c512d', bars: bars(['#5b7290', '#b3663f', '#887262', '#6d8674', '#778855', '#687d9e', '#94736e']) },
+    dark: { page: '#181411', surface: '#251e19', accent: '#e8ad7d', bars: bars(['#a9bcd6', '#e4a078', '#bdab97', '#a4b8a0', '#bdc092', '#a6b6d0', '#c2a09a']) } },
 ];
 
 const isColor = value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);

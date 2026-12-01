@@ -21,16 +21,20 @@ export const ICONS = {
   check: icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   pause: icon('<path d="M9 6v12M15 6v12"/>'),
   calendar: icon('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/>'),
+  antigravity: icon('<path d="M4.5 19.5C7 15 9 6 12 4.5c3 1.5 5 10.5 7.5 15"/><path d="M8.6 13.5c1.2-.9 2.3-1.3 3.4-1.3s2.2.4 3.4 1.3"/>'),
+  clock: icon('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+  swap: icon('<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>'),
   bell: icon('<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
 };
 
 // tone tints each section's header glow and hero; group heads the nav.
 export const SECTIONS = [
   { id: 'general', group: 'App', title: 'General', sub: 'Theme, account layout, startup and the menu bar.', tile: 'slate', icon: 'sliders', tone: '#8d97a8' },
-  { id: 'switching', group: 'App', title: 'Switching', sub: 'Automatic failover, banked resets, usage reserves, Claude Code and Antigravity.', tile: 'brand', icon: 'mark', tone: '#43dc8d' },
+  { id: 'switching', group: 'App', title: 'Switching', sub: 'Automatic failover, banked resets, usage reserves and Claude Code.', tile: 'brand', icon: 'swap', tone: '#43dc8d' },
   { id: 'desktop', group: 'Connect', title: 'Claude Desktop', sub: 'An account per Desktop conversation.', tile: 'clay', icon: 'desktop', tone: '#e8916f' },
   { id: 'sharing', group: 'Connect', title: 'Share between Macs', sub: 'One Mac keeps the accounts; your other Macs use them.', tile: 'blue', icon: 'macs', tone: '#55a0ff' },
   { id: 'phone', group: 'Connect', title: 'Phone', sub: 'Usage, switching and banked resets in your pocket.', tile: 'teal', icon: 'phone', tone: '#34c9a6' },
+  { id: 'antigravity', group: 'Connect', title: 'Antigravity', sub: 'Where its quota comes from, and its Claude & GPT rows.', tile: 'violet', icon: 'antigravity', tone: '#a7a2f2' },
   { id: 'tools', group: 'System', title: 'Command line & tools', sub: 'The switcher command, the skill for AI agents, CLI setup and the T3 Code hub.', tile: 'graphite', icon: 'terminal', tone: '#7d8696' },
   { id: 'security', group: 'System', title: 'Privacy & security', sub: 'Who can reach this Switcher, and with what.', tile: 'indigo', icon: 'lock', tone: '#8582f5' },
   { id: 'about', group: 'System', title: 'About', sub: 'Version, updates and links.', tile: 'app', icon: 'app', tone: '#43dc8d' },
@@ -107,10 +111,10 @@ export function menuPreviewHTML(bars, alerts = false) {
 // a track with a request travelling along it, one stop per step.
 export function ladderHTML(autoReset) {
   const steps = [
-    { icon: ICONS.empty, title: 'Hits limit', sub: 'Active account reaches 0% or its saved reserve.' },
-    { icon: switcherMark({ size: 20, id: 'ladder-mark' }), title: 'Next paid account', sub: 'Moves to the paid account with the most left.', key: 'move' },
-    { icon: ICONS.bolt, title: 'Banked reset', sub: 'Spends a reset credit if no paid account is left.', key: 'reset', off: !autoReset },
-    { icon: ICONS.pass, title: 'Free, then stop', sub: 'Tries a Free account, or shows the limit.' },
+    { icon: ICONS.empty, title: 'Hits limit', sub: 'Out, or at its reserve' },
+    { icon: switcherMark({ size: 20, id: 'ladder-mark' }), title: 'Next paid account', sub: 'Most left wins', key: 'move' },
+    { icon: ICONS.bolt, title: 'Banked reset', sub: 'Spends a banked reset', key: 'reset', off: !autoReset },
+    { icon: ICONS.pass, title: 'Free, then stop', sub: 'Free account, or stop' },
   ];
   return `<ol class="ladder ${autoReset ? '' : 'skips-reset'}">${steps.map((s, i) => `<li class="ladder-step ${s.key ? `is-${s.key}` : ''} ${s.off ? 'is-off' : ''}" ${s.key === 'reset' ? 'data-ladder-reset' : ''} style="--i:${i}">
     <span class="ladder-icon">${s.icon}</span>
@@ -123,6 +127,12 @@ export function ladderHTML(autoReset) {
 // for Codex (follows the global toggle, overridable per account) versus Claude
 // (always opt-in per account, with separate weekly and Fable reset controls).
 export function bankedResetsRulesHTML(autoReset, logos = {}) {
+  // Each card plays its rule: a bar drains; with auto-spend on, a bolt
+  // refills it, and off, it waits empty for the reset.
+  const demo = (label, kind) => `<div class="br-demo ${kind}" aria-hidden="true">
+      <span class="br-demo-label">${label}</span>
+      <span class="br-demo-track"><span class="br-demo-fill"></span><span class="br-demo-bolt">${ICONS.bolt}</span><span class="br-demo-wait">${ICONS.clock}</span></span>
+    </div>`;
   return `<div class="br-rules" data-banked-rules>
     <div class="br-rule ${autoReset ? 'is-on' : 'is-off'}" data-br-codex>
       <div class="br-rule-head">
@@ -130,8 +140,8 @@ export function bankedResetsRulesHTML(autoReset, logos = {}) {
         <strong>Codex</strong>
         <span class="br-badge" data-br-codex-badge>${autoReset ? 'Auto: On' : 'Auto: Off'}</span>
       </div>
-      <p>Follows the switch above by default. You can still override any Codex account in its <b>⋯</b> menu.</p>
-      <div class="br-meter" aria-hidden="true"><span class="br-meter-fill"></span></div>
+      ${demo('Weekly', 'is-codex')}
+      <p class="br-caption"><span class="br-when-on">Out of usage → a banked reset refills it</span><span class="br-when-off">Out of usage → waits for the reset</span></p>
     </div>
     <div class="br-rule is-manual">
       <div class="br-rule-head">
@@ -139,7 +149,9 @@ export function bankedResetsRulesHTML(autoReset, logos = {}) {
         <strong>Claude</strong>
         <span class="br-badge">Per account</span>
       </div>
-      <p>Off unless you turn it on for an account in its <b>⋯</b> menu: at the Fable limit, the weekly one, or both.</p>
+      ${demo('Fable', 'is-fable')}
+      ${demo('Weekly', 'is-weekly')}
+      <p class="br-caption">Pick Fable, Weekly or both in an account’s <b>⋯</b> menu</p>
     </div>
   </div>`;
 }
@@ -185,6 +197,9 @@ export function reserveVisualHTML() {
 // accountModesVisualHTML highlights per-account lifecycle controls (ending
 // soon priority and inactive/parked accounts) in two scannable animated tiles.
 export function accountModesVisualHTML() {
+  // Ending soon: the account that ends first rises to the top of the list.
+  // Inactive: an account dims and pauses, then wakes on Make active.
+  const row = (cls, name, extra = '') => `<span class="am-row ${cls}"><i class="am-dot"></i><span class="am-name">${name}</span><span class="am-bar"><i></i></span>${extra}</span>`;
   return `<div class="set-modes-grid">
     <div class="set-mode-tile is-ending">
       <div class="set-mode-head">
@@ -192,7 +207,11 @@ export function accountModesVisualHTML() {
         <strong>Ending soon</strong>
         <span class="set-mode-pill">Used first</span>
       </div>
-      <p>Give an account the day its subscription ends and Switcher uses it first, so no paid day goes to waste.</p>
+      <div class="am-stage am-ending" aria-hidden="true">
+        ${row('am-a', 'Max')}
+        ${row('am-b', 'Pro', '<span class="am-tag">ends in 3d</span>')}
+      </div>
+      <p>Set its end date: Switcher uses it first, so no paid day is wasted.</p>
     </div>
     <div class="set-mode-tile is-paused">
       <div class="set-mode-head">
@@ -200,7 +219,10 @@ export function accountModesVisualHTML() {
         <strong>Inactive accounts</strong>
         <span class="set-mode-pill">Parked</span>
       </div>
-      <p>Kept, but never checked, used or shown in the menu bar until you click <b>Make active</b>.</p>
+      <div class="am-stage am-parking" aria-hidden="true">
+        ${row('am-p', 'Plus', '<span class="am-wake">Make active</span>')}
+      </div>
+      <p>Never checked, used or shown until you click <b>Make active</b>.</p>
     </div>
   </div>`;
 }
@@ -235,7 +257,7 @@ export function antigravityModeHTML(agLocal = {}, oauthCount = 0, logo = '', hos
   const statusDetail = mode === 'local'
     ? `<div class="ag-status-box ${hookOK ? 'is-ok' : ''}">
         <div class="ag-status-info">
-          <span class="ag-status-logo" aria-hidden="true">${logo || ICONS.shield}</span>
+          <span class="ag-status-logo" aria-hidden="true">${ICONS.antigravity}</span>
           <div>
             <strong>${detected ? `<span class="set-email" tabindex="0" title="Hover to show">${escHTML(detected)}</span>` : agLocal?.agy_installed ? `Antigravity CLI (agy) installed ${where}` : `Antigravity CLI (agy) not detected ${where}`}</strong>
             <span class="dim">${escHTML(hookLabel)}${syncText ? ` · ${escHTML(syncText)}` : ''}</span>
@@ -255,7 +277,7 @@ export function antigravityModeHTML(agLocal = {}, oauthCount = 0, logo = '', hos
         </div>
       </div>`;
   const pausedNote = mode === 'local' && safeOAuthCount > 0
-    ? `<p class="set-foot">${safeOAuthCount} saved Direct OAuth account${safeOAuthCount === 1 ? ' is' : 's are'} paused: Switcher doesn’t refresh or poll ${safeOAuthCount === 1 ? 'it' : 'them'}.</p>`
+    ? `<p class="set-foot ag-paused-note">${ICONS.pause}<span>${safeOAuthCount} saved Direct OAuth account${safeOAuthCount === 1 ? ' is' : 's are'} paused: Switcher doesn’t refresh or poll ${safeOAuthCount === 1 ? 'it' : 'them'}.</span></p>`
     : '';
   const customNote = mode === 'local' && customHook
     ? `<p class="set-foot">Your existing <code>agy</code> <code>statusLine</code> command ${where} was preserved. To feed Switcher from it, pipe its stdin into <code>switcher antigravity-statusline</code>.</p>`
@@ -268,7 +290,8 @@ export function antigravityModeHTML(agLocal = {}, oauthCount = 0, logo = '', hos
           <strong>Safe local</strong>
         </span>
         <span class="ag-mode-pill is-safe">Recommended · Zero OAuth</span>
-        <span class="ag-mode-copy">Reads <code>agy</code> ${where}. Never signs in to Google.</span>
+        <span class="ag-flow is-safe" aria-hidden="true"><span class="ag-node">agy</span><span class="ag-wire"><i></i></span><span class="ag-node is-app">S</span><span class="ag-node is-google is-off">${ICONS.globe}</span></span>
+        <span class="ag-mode-copy">Reads <code>agy</code> ${where}. Never calls Google.</span>
       </button>
       <button type="button" class="ag-mode-option is-oauth" role="radio" aria-checked="${mode === 'oauth'}" data-ag-mode="oauth">
         <span class="ag-mode-head">
@@ -276,7 +299,8 @@ export function antigravityModeHTML(agLocal = {}, oauthCount = 0, logo = '', hos
           <strong>Direct OAuth</strong>
         </span>
         <span class="ag-mode-pill is-warn">ToS risk · Multi-account</span>
-        <span class="ag-mode-copy">Several accounts and <b>Use in Antigravity</b>, through Google.</span>
+        <span class="ag-flow is-oauth" aria-hidden="true"><span class="ag-node is-app">S</span><span class="ag-wire is-both"><i></i></span><span class="ag-node is-google">${ICONS.globe}</span></span>
+        <span class="ag-mode-copy">Several accounts, polled through Google.</span>
       </button>
     </div>
     <details class="ag-mode-details">

@@ -541,7 +541,7 @@ function limitMetaHTML(account) {
   const limit = limitOf(account);
   if (!limit) return '';
   return account.at_limit === true
-    ? `<span class="routing-warning" title="This account reached its usage limit, so Switcher uses another account when one has room">Reserve reached · keeps ${limit}%</span>`
+    ? `<span class="routing-warning" title="This account reached its usage limit, so Switcher uses another account when one has room">Keeps ${limit}% · reached</span>`
     : `<span class="limit-note" title="Switcher moves to another account at ${limit}% left">Keeps ${limit}%</span>`;
 }
 
@@ -664,7 +664,7 @@ function windowHTML(win, providerID, limit = 0, label = win.label) {
   const fill = left > 0 ? `<div class="fill" style="width:${left}%"></div>` : '';
   const hatch = left < 100 ? `<div class="hatch" style="width:${100 - left}%"></div>` : '';
   const reset = exact
-    ? `<time class="reset-badge" datetime="${exact.iso}" title="${escapeHTML(exact.title)}"><span class="reset-word">resets </span>in ${escapeHTML(remaining)}</time>`
+    ? `<time class="reset-badge" datetime="${exact.iso}" title="${escapeHTML(exact.title)}"><span class="reset-word">resets in </span>${escapeHTML(remaining)}</time>`
     : `<span class="reset-badge is-unknown" title="${escapeHTML(unknownResetText(win.resets_at))}">—</span>`;
   const soon = exact && win.resets_at - Date.now() / 1000 < 3600 ? ' resets-soon' : '';
   return `
@@ -757,10 +757,10 @@ function accountHTML(account) {
           ${isActive || localAGY ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''} ${account.native_switch_available ? 'title="Switch Claude Code’s native login and Switcher’s Claude proxy"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
           ${localAGY
             ? `<button class="recheck-btn ${localSyncPending ? 'busy' : ''}" data-act="ag-local-sync" type="button" aria-label="Refresh Antigravity quota via agy" title="Refresh quota via agy" aria-disabled="${localSyncPending}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>
           </button>`
             : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>
           </button>`}
           <button class="account-menu-trigger" data-account-menu type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHTML(account.email)}" title="More account actions">⋯</button>
         </div>
@@ -899,10 +899,10 @@ function compactAccountHTML(account) {
       <div class="compact-actions">
         ${localAGY
           ? `<button class="recheck-btn ${localSyncPending ? 'busy' : ''}" data-act="ag-local-sync" type="button" aria-disabled="${localSyncPending}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>Sync via agy
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>Sync via agy
         </button>`
           : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-disabled="${recheckPending}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>Refresh quota
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>Refresh quota
         </button>
         ${isActive ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}`}
       </div>
@@ -943,10 +943,10 @@ function mergedAccountHTML(account) {
           ${isActive || localAGY ? '' : `<button class="use" data-act="activate" ${activationPending ? 'disabled aria-busy="true"' : ''}>${activationPending ? 'Switching…' : useLabel(account)}</button>`}
           ${localAGY
             ? `<button class="recheck-btn ${localSyncPending ? 'busy' : ''}" data-act="ag-local-sync" type="button" aria-label="Refresh Antigravity quota via agy" title="Refresh quota via agy" aria-disabled="${localSyncPending}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>
           </button>`
             : `<button class="recheck-btn ${recheckPending ? 'busy' : ''}" data-act="recheck" type="button" aria-label="Recheck account usage" title="Recheck usage" aria-disabled="${recheckPending}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5"/><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9l2.4 2.4"/><path d="M20.5 3.5v5h-5"/><path d="M3.5 20.5v-5h5"/></svg>
           </button>`}
           <button class="account-menu-trigger" data-account-menu type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHTML(account.email)}" title="More account actions">⋯</button>
         </div>
@@ -1032,20 +1032,23 @@ function accountHealthText(account, health) {
     if (mins >= 60) return `Last synced via agy · ${Math.floor(mins / 60)}h ago`;
     return mins > 0 ? `Last synced via agy · ${mins}m ago` : 'Last synced via agy';
   }
-  return health?.last_usage_success ? freshnessText(health).replace('Updated', 'Synced') : 'Synced locally via agy';
+  return health?.last_usage_success ? freshnessText(health) : 'Synced locally via agy';
 }
 
 function accountIdentityHTML(account, active) {
   const proxyActive = account.id === data.active?.[account.provider];
   const native = account.native_switch_available === true;
   const badge = (text, cls = '') => `<span class="account-badge ${cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>${text}</span>`;
+  // One green pill says where the account is in use; Switcher's proxy, when
+  // it is on another account than Claude Code's login, is a quiet note.
+  const via = text => `<span class="account-via proxy-status" title="${text === 'Proxy' ? 'Switcher’s Claude proxy uses this account' : ''}">${text === 'Proxy' ? 'In proxy' : text}</span>`;
   const indicators = isLocalAGY(account)
-    ? badge('Local via agy', 'local-agy-status')
+    ? badge('In agy', 'local-agy-status')
     : account.app_login_available
-    ? (active ? badge('Antigravity signed in', 'active-status') : '')
+    ? (active ? badge('In Antigravity', 'active-status') : '')
     : native
-    ? `${active ? badge('Claude Code active', 'active-status') : ''}${proxyActive ? badge('Proxy active', 'proxy-status') : ''}`
-    : active ? badge('Active', 'active-status') : '';
+    ? `${active ? badge('In Claude Code', 'active-status') : ''}${proxyActive ? (active ? via('+ Proxy') : via('Proxy')) : ''}`
+    : active ? badge(`In ${escapeHTML(PROVIDER_NAMES[account.provider] || 'use')}`, 'active-status') : '';
   return `<div class="identity-line">
     <div class="email" tabindex="0">${escapeHTML(account.email)}</div>
     ${indicators}
@@ -1351,7 +1354,7 @@ function render() {
     const agIsLocal = Boolean(agLocal && agLocal.mode !== 'oauth');
     const agOAuthCount = Number(data.antigravity_oauth_count) || 0;
     const providerAction = agIsLocal
-      ? `<button type="button" class="provider-mode-pill" data-act="ag-settings" title="Safe local: quota is read from agy on this computer; Switcher never signs in to Google. Click to change.">Safe local</button>`
+      ? `<button type="button" class="provider-mode-pill" data-act="ag-settings" title="Safe local: quota is read from agy on this computer; Switcher never signs in to Google. Click to change. To add accounts, switch to Direct OAuth.">Local only</button>`
       : `${providerID === 'antigravity' ? `<button type="button" class="provider-mode-pill is-warn" data-act="ag-settings" title="Direct OAuth: Switcher reads quota from Google with an unofficial sign-in, which carries a terms-of-service risk. Click to change.">Direct OAuth</button>` : ''}<button class="add-provider" data-add="${escapeHTML(providerID)}">Add account</button>`;
     const emptyBody = agIsLocal
       ? antigravityLocalEmptyHTML(agLocal, agOAuthCount)
@@ -1368,7 +1371,7 @@ function render() {
           <span class="count">${accounts.length}</span>
           ${providerAction}
           <span class="provider-tools">
-            <button data-menu="${escapeHTML(providerID)}" title="Provider options">⋯</button>
+            <button data-menu="${escapeHTML(providerID)}" title="${escapeHTML(PROVIDER_NAMES[providerID] || providerID)} options" aria-label="${escapeHTML(PROVIDER_NAMES[providerID] || providerID)} options">⋯</button>
           </span>
         </div>
         ${merge && accounts.length > 1 ? `<div class="account-list merged-list">${accounts.map(mergedAccountHTML).join('')}</div>${mergedWindowsHTML(accounts, providerID)}` : `
@@ -1620,7 +1623,7 @@ async function runAccountAction(button) {
   const act = button.dataset.act;
   if (act === 'ag-settings') {
     closeAccountMenu();
-    settingsSection = 'switching';
+    settingsSection = 'antigravity';
     setPage('settings');
     return;
   }
@@ -3312,18 +3315,18 @@ async function renderSettings() {
       </div>`,
     switching: `
       <div class="settings-card set-ladder-card">
-        <div class="set-card-head"><h3>When an account runs out</h3><p class="settings-sub">When the account in use runs out or reaches its reserve, Switcher goes down this list.</p></div>
+        <div class="set-card-head"><h3>When an account runs out</h3><p class="settings-sub">When the account in use runs out, Switcher goes down this list.</p></div>
         ${ladderHTML(status.auto_use_reset)}
         <div class="settings-row set-row-icon">
           <span class="set-icon">${LOGOS.claude || ''}</span>
-          <div><strong>Switch Claude automatically</strong><span class="dim">Moves Claude Code and Claude Desktop to the Claude account with the most left.</span></div>
+          <div><strong>Switch Claude automatically</strong><span class="dim">Claude Code and Desktop move to the account with the most left.</span></div>
           <label class="switch-wrap"><input type="checkbox" id="auto-switch-claude" aria-label="Switch Claude automatically when an account runs out of usage" ${status.auto_switch_claude !== false ? 'checked' : ''}><span class="switch-visual"></span></label>
         </div>
       </div>
       <div class="settings-card">
-        <div class="set-card-head"><h3>Banked resets</h3><p class="settings-sub">A banked reset refills an account at once. Choose when Switcher may spend one by itself.</p></div>
+        <div class="set-card-head"><h3>Banked resets</h3><p class="settings-sub">A banked reset refills an account at once.</p></div>
         <div class="settings-row">
-          <div><strong>Auto-spend banked resets for Codex</strong><span class="dim">When every Codex account is out, spend a banked reset instead of stopping.</span></div>
+          <div><strong>Auto-spend banked resets for Codex</strong><span class="dim">Spend one when every Codex account is out.</span></div>
           <label class="switch-wrap"><input type="checkbox" id="auto-use-reset" aria-label="Use a banked reset automatically when an account is out of usage" ${status.auto_use_reset ? 'checked' : ''}><span class="switch-visual"></span></label>
         </div>
         ${bankedResetsRulesHTML(status.auto_use_reset, LOGOS)}
@@ -3334,13 +3337,12 @@ async function renderSettings() {
             <h3>Usage reserves</h3>
             <button type="button" class="set-link-btn" data-open-accounts>Set on Accounts →</button>
           </div>
-          <p class="settings-sub">Keep part of an account’s weekly quota for apps Switcher doesn’t route, like claude.ai or ChatGPT on the web.</p>
+          <p class="settings-sub">Keep some weekly quota for claude.ai or ChatGPT on the web.</p>
         </div>
         ${reserveVisualHTML()}
-        <p class="set-foot">Configure per account in its <b>⋯</b> menu, from the menu bar, or with <code>switcher limit</code>.</p>
       </div>
       <div class="settings-card">
-        <div class="set-card-head"><h3>Per-account controls</h3><p class="settings-sub">Set in each account’s <b>⋯</b> menu on the Accounts tab.</p></div>
+        <div class="set-card-head"><h3>Per-account controls</h3><p class="settings-sub">In each account’s <b>⋯</b> menu.</p></div>
         ${accountModesVisualHTML()}
       </div>
       ${code ? `<div class="settings-card">
@@ -3353,18 +3355,27 @@ async function renderSettings() {
         ${code.message ? `<p class="settings-sub">${escapeHTML(code.message)}</p>` : ''}
         <p class="set-foot">Switcher keeps Claude Code’s tokens in sync and backs up its config in <code>~/.switcher/claude-native/</code>. To recover a revoked login, run <code>/login</code> in Claude Code and import it. Avoid <code>/logout</code> when switching; it can revoke the old token.</p>
       </div>` : ''}
+`,
+    antigravity: `
       <div class="settings-card" id="antigravity-mode-card">
-        <div class="set-card-head"><h3>Antigravity</h3><p class="settings-sub">How Switcher reads Antigravity quota${data.remote?.role === 'client' && data.remote.host ? ` on ${escapeHTML(data.remote.host)}` : ''}.</p></div>
-        <div class="settings-row">
-          <div><strong>Claude &amp; GPT quota</strong><span class="dim">The quota Antigravity’s Claude and GPT models share, beside Gemini’s. In the menu bar it reads <b>C/G</b>.</span></div>
-          <label class="switch-wrap"><input type="checkbox" id="antigravity-other-models" aria-label="Show Antigravity's Claude and GPT quota" ${status.antigravity_other_models !== false ? 'checked' : ''}><span class="switch-visual"></span></label>
-        </div>
+        <div class="set-card-head"><h3>Quota source</h3><p class="settings-sub">Where Switcher reads it${data.remote?.role === 'client' && data.remote.host ? ` on ${escapeHTML(data.remote.host)}` : ''}.</p></div>
         <div id="antigravity-mode-body">${antigravityModeHTML(
           data.antigravity_local || (data.remote?.role === 'client' ? { mode: 'oauth' } : { mode: status.antigravity_mode || 'local' }),
           Number(data.antigravity_oauth_count) || 0,
           LOGOS.antigravity || '',
           data.remote?.role === 'client' ? (data.remote.host || 'the host computer') : '',
         )}</div>
+      </div>
+      <div class="settings-card">
+        <div class="set-card-head"><h3>What the card shows</h3></div>
+        <div class="settings-row">
+          <div class="cg-row-copy"><strong>Claude &amp; GPT quota</strong><span class="dim">Beside Gemini on the card · <b>C/G</b> in the menu bar</span>
+            <span class="cg-preview" aria-hidden="true">
+              <span class="cg-group"><em>Gemini</em><i style="--w:78%"></i><i style="--w:55%"></i></span>
+              <span class="cg-group cg-other"><em>Claude &amp; GPT</em><i style="--w:40%"></i><i style="--w:68%"></i></span>
+            </span></div>
+          <label class="switch-wrap"><input type="checkbox" id="antigravity-other-models" aria-label="Show Antigravity's Claude and GPT quota" ${status.antigravity_other_models !== false ? 'checked' : ''}><span class="switch-visual"></span></label>
+        </div>
       </div>`,
     desktop: `<div class="set-module desktop-relay-card" id="desktop-relay-settings" aria-label="Claude Desktop account switching"></div>`,
     sharing: `<div class="set-module remote-card" id="remote-settings" aria-label="Share between Macs"></div>`,

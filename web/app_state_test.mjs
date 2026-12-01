@@ -229,11 +229,11 @@ const proxyClaude = { id: 'proxy-claude', provider: 'claude', email: 'proxy@exam
 const nativeClaude = { ...proxyClaude, id: 'native-claude', email: 'native@example.test', native_active: true };
 for (const renderAccount of [accountContext.accountHTML, accountContext.compactAccountHTML]) {
   const proxyCard = renderAccount(proxyClaude), nativeCard = renderAccount(nativeClaude);
-  assert.match(proxyCard, /Proxy active/);
-  assert.doesNotMatch(proxyCard, /account-state">Idle|Claude Code active/);
-  assert.match(nativeCard, /Claude Code active/);
-  assert.doesNotMatch(nativeCard, /Proxy active/);
-  assert.match(renderAccount({ ...nativeClaude, id: 'proxy-claude' }), /Claude Code active[\s\S]*Proxy active/,
+  assert.match(proxyCard, /In proxy/);
+  assert.doesNotMatch(proxyCard, /account-state">Idle|In Claude Code/);
+  assert.match(nativeCard, /In Claude Code/);
+  assert.doesNotMatch(nativeCard, /Proxy/);
+  assert.match(renderAccount({ ...nativeClaude, id: 'proxy-claude' }), /In Claude Code[\s\S]*\+ Proxy/,
     'matching native and proxy selections must still be identified independently');
 }
 
@@ -478,7 +478,7 @@ console.log('State ordering and fast Recheck reconciliation: OK');
     /menu-usage-limit/, 'no weekly or monthly window: nothing to limit');
   const card = accountContext.accountHTML({ id: 'kept-id', provider: 'codex', email: 'k@example.com', plan: 'pro', usage_limit: 20, at_limit: true,
     health: { condition: 'usage_current' }, usage: weekly });
-  assert.match(card, /<span class="routing-warning"[^>]*>Reserve reached · keeps 20%<\/span>/);
+  assert.match(card, /<span class="routing-warning"[^>]*>Keeps 20% · reached<\/span>/);
   assert.match(accountContext.accountHTML({ id: 'kept-id', provider: 'codex', email: 'k@example.com', usage_limit: 20, health: {}, usage: weekly }),
     /<span class="limit-note"[^>]*>Keeps 20%<\/span>/);
   const bar = hover.windowHTML({ label: 'Weekly', used_percent: 50, resets_at: null }, 'fake', 20);
@@ -574,7 +574,7 @@ console.log('State ordering and fast Recheck reconciliation: OK');
     health: { condition: 'usage_current' },
     usage: { available: true, windows: [{ label: 'Gemini 5-hour', used_percent: 20 }] },
   });
-  assert.match(localCard, /local-agy-status[\s\S]*Local via agy/);
+  assert.match(localCard, /local-agy-status[\s\S]*In agy/);
   assert.match(localCard, /Synced locally via agy/);
   assert.match(localCard, /data-act="ag-local-sync"/, 'local agy card should offer on-demand agy PTY sync');
   assert.doesNotMatch(localCard, /data-act="recheck"|data-act="activate"/, 'local agy card must never offer OAuth recheck or activate');
