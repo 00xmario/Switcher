@@ -3057,3 +3057,38 @@ button.ins-share svg { width: 16px; height: 16px; }
 .identity-line .proxy-status { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; color: var(--dim); border: 1px solid var(--border); background: transparent; }
 .account-head .actions .recheck-btn:has(.recheck-age):not(:hover):not(:focus-visible) { border-color: transparent; background: transparent; box-shadow: none; }
 .account-head .actions .recheck-btn:has(.recheck-age) { padding: 0 8px; }
+
+/* Quota names never run into the percent: the name column fits the card's
+   longest name (--label-w from app.js), and a name that still does not fit
+   wraps inside its column. */
+.qrow .win-label { white-space: normal; overflow: hidden; overflow-wrap: anywhere; text-overflow: clip; line-height: 1.2; }
+@media (min-width: 521px) {
+  .qrow, .quota-grid .qrow { grid-template-columns: var(--label-w, 96px) 112px minmax(0, 1fr) 100px; }
+}
+
+/* No coloured rails. The account in use gets a quiet accent outline and a flat
+   wash; a low or empty window is told by its own red or amber numbers and
+   bar, not by a striped, tinted row. */
+.account.active,
+.account-list:not(.compact-grid) .account.active {
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+:root[data-effective-theme="light"] .account-list:not(.compact-grid) .account.active { background: color-mix(in srgb, var(--accent) 4%, var(--surface)); }
+.qrow.is-low, .qrow.is-empty,
+:root[data-effective-theme="light"] .qrow.is-low,
+:root[data-effective-theme="light"] .qrow.is-empty { background: none; box-shadow: none; margin: 0; padding: 0; border-radius: 0; }
+@media (max-width: 520px) { .qrow.is-low, .qrow.is-empty { padding: 3px 0; } }
+
+/* The plan and its badges ride on the email's line, to its right. */
+.identity-line { flex-wrap: nowrap; align-items: center; }
+.identity-line .email { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.identity-line > .meta { flex: 0 0 auto; margin: 0 !important; flex-wrap: nowrap; white-space: nowrap; }
+.identity-line > .meta:not(:has(*)) { display: none; }
+.identity-line > .proxy-status { flex: none; }
+@media (max-width: 520px) {
+  .identity-line { flex-wrap: wrap; }
+  .identity-line > .meta { flex-wrap: wrap; white-space: normal; }
+}
+.account-list:not(.compact-grid) > .account.active:first-child { border-top-left-radius: calc(var(--card-radius) - 1px); border-top-right-radius: calc(var(--card-radius) - 1px); }
+.account-list:not(.compact-grid) > .account.active:last-child { border-bottom-left-radius: calc(var(--card-radius) - 1px); border-bottom-right-radius: calc(var(--card-radius) - 1px); }

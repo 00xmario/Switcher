@@ -687,13 +687,21 @@ function windowName(label) {
 const OTHER_MODELS_PREFIX = 'C/G ';
 
 // windowsHTML lays an account's windows out. Antigravity with Claude & GPT
+// labelWidth sizes the name column of an account's quota rows to its longest
+// name, so "Premium Requests" gets the room it needs and every row of the
+// card still lines up. Names that would still not fit wrap (style.css).
+function labelWidth(labels) {
+  const longest = Math.max(0, ...labels.map(l => String(l).length));
+  return `${Math.min(180, Math.max(96, Math.ceil(longest * 7.9)))}px`;
+}
+
 // quota becomes a grid: a column for Gemini and one for Claude & GPT, a row
 // per window, so the two compare at a glance in the height of one pair.
 function windowsHTML(account) {
   const windows = account.usage.windows;
   const others = windows.filter(w => String(w.label).startsWith(OTHER_MODELS_PREFIX));
   if (account.provider !== 'antigravity' || !others.length) {
-    return `<div class="windows">${windows.map(w => windowHTML(w, account.provider, account.usage_limit)).join('')}</div>`;
+    return `<div class="windows" style="--label-w:${labelWidth(windows.map(w => w.label))}">${windows.map(w => windowHTML(w, account.provider, account.usage_limit)).join('')}</div>`;
   }
   const rowName = label => {
     const bare = String(label).replace(OTHER_MODELS_PREFIX, '');
@@ -711,7 +719,7 @@ function windowsHTML(account) {
       .replace('class="qrow ', `class="qrow ${group === 'Gemini' ? 'is-gemini' : 'is-other'} `)
       .replace(`aria-label="${escapeHTML(name)} quota`, `aria-label="${escapeHTML(group)} ${escapeHTML(name)} quota`)
     : '<div class="qrow qrow-empty"></div>';
-  return `<div class="windows quota-grid">
+  return `<div class="windows quota-grid" style="--label-w:${labelWidth(rows.map(r => r.name))}">
     <div class="qg-head"></div><div class="qg-head">Gemini</div><div class="qg-head">Claude &amp; GPT</div>
     ${rows.map(r => `<div class="qg-label">${escapeHTML(r.name)}</div>${cell(r.gemini, 'Gemini', r.name)}${cell(r.other, 'Claude & GPT', r.name)}`).join('')}
   </div>`;
@@ -744,13 +752,12 @@ function accountHTML(account) {
     <div class="account ${isActive ? 'active' : ''}${localAGY ? ' local-agy-account' : ''}" data-id="${escapeHTML(account.id)}">
       <div class="account-head">
         <div class="who">
-          ${accountIdentityHTML(account, isActive)}
-          <div class="meta">
+          ${accountIdentityHTML(account, isActive, `<div class="meta">
             ${plan ? `<span>${escapeHTML(plan)}</span>` : ''}
             ${status.cls === 'exhausted' ? '<span class="routing-warning">Out of usage</span>' : ''}
             ${limitMetaHTML(account)}${endingMetaHTML(account)}
             ${bankedBadgeHTML(account)}
-          </div>
+          </div>`)}
           ${healthLineHTML(account, health)}
         </div>
         <div class="actions">
@@ -781,9 +788,7 @@ function inactiveAccountHTML(account) {
         <div class="who">
           <div class="identity-line">
             <div class="email" tabindex="0">${escapeHTML(account.email)}</div>
-          </div>
-          <div class="meta">
-            ${plan ? `<span>${escapeHTML(plan)}</span>` : ''}
+            <div class="meta">${plan ? `<span>${escapeHTML(plan)}</span>` : ''}</div>
           </div>
         </div>
         <div class="actions">
@@ -924,13 +929,12 @@ function mergedAccountHTML(account) {
       <div class="account-head">
         <span class="acct-initials" aria-hidden="true">${escapeHTML(accountInitials(account))}</span>
         <div class="who">
-          ${accountIdentityHTML(account, isActive)}
-          <div class="meta">
+          ${accountIdentityHTML(account, isActive, `<div class="meta">
             ${plan ? `<span>${escapeHTML(plan)}</span>` : ''}
             ${statusOf(account).cls === 'exhausted' ? '<span class="routing-warning">Out of usage</span>' : ''}
             ${limitMetaHTML(account)}${endingMetaHTML(account)}
             ${bankedBadgeHTML(account)}
-          </div>
+          </div>`)}
           ${healthLineHTML(account, health)}
         </div>
         <div class="actions">
@@ -1062,7 +1066,8 @@ function accountHealthText(account, health) {
   return health?.last_usage_success ? freshnessText(health) : 'Synced locally via agy';
 }
 
-function accountIdentityHTML(account, active) {
+// The plan and its badges sit on the email's line, to its right.
+function accountIdentityHTML(account, active, meta = '') {
   // The card's edge already marks the account in use. Only Claude can be in
   // use twice over: its proxy on another account than Claude Code's login,
   // which that account says quietly.
@@ -1070,6 +1075,7 @@ function accountIdentityHTML(account, active) {
   return `<div class="identity-line">
     <div class="email" tabindex="0">${escapeHTML(account.email)}</div>
     ${proxyElsewhere ? '<span class="account-via proxy-status" title="Switcher’s Claude proxy uses this account; Claude Code is signed in to another">Proxy</span>' : ''}
+    ${meta}
   </div>`;
 }
 
