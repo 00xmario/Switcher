@@ -36,6 +36,8 @@ func TestRateLimitNeedsSpecificErrorOrConfirmedQuota(t *testing.T) {
 		{"malformed quota", `{}`, `{"quota_snapshots":`, 200, false},
 		{"oversized quota", `{}`, depleted + strings.Repeat(" ", (1<<20)+1), 200, false},
 		{"confirmed quota", `{"error":"other"}`, depleted, 200, true},
+		{"confirmed by remaining", `{"error":"other"}`, `{"quota_snapshots":{"premium_interactions":{"entitlement":300,"remaining":0,"percent_remaining":0}}}`, 200, true},
+		{"remaining left", `{"error":"other"}`, `{"quota_snapshots":{"premium_interactions":{"entitlement":300,"remaining":12,"percent_remaining":4}}}`, 200, false},
 		{"known error during outage", `{"error":"premium_request_exceeded"}`, `{}`, 503, true},
 		{"nested known code", `{"error":{"code":"premium_request_exceeded"}}`, available, 200, true},
 		{"nested known type", `{"error":{"type":"premium_request_exceeded"}}`, available, 200, true},

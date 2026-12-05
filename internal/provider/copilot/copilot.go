@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -403,15 +404,53 @@ func (p *Provider) IsExpired(a store.Account) bool {
 
 // copilotUsage mirrors copilot_internal/user.
 type copilotUsage struct {
-	CopilotPlan    string `json:"copilot_plan"`
-	AccessTypeSKU  string `json:"access_type_sku"`
-	QuotaResetDate string `json:"quota_reset_date"`
-	QuotaSnapshots map[string]struct {
-		Entitlement *float64 `json:"entitlement"`
-		Unlimited   bool     `json:"unlimited"`
-		Used        *float64 `json:"used"`
-		Entitled    *float64 `json:"entitled"`
-	} `json:"quota_snapshots"`
+	CopilotPlan    string                     `json:"copilot_plan"`
+	AccessTypeSKU  string                     `json:"access_type_sku"`
+	QuotaResetDate string                     `json:"quota_reset_date"`
+	QuotaSnapshots map[string]copilotSnapshot `json:"quota_snapshots"`
+}
+
+// copilotSnapshot is one quota in copilot_internal/user.
+type copilotSnapshot struct {
+	Entitlement      *float64 `json:"entitlement"`
+	Unlimited        bool     `json:"unlimited"`
+	Used             *float64 `json:"used"`
+	Entitled         *float64 `json:"entitled"`
+	Remaining        *float64 `json:"remaining"`
+	QuotaRemaining   *float64 `json:"quota_remaining"`
+	PercentRemaining *float64 `json:"percent_remaining"`
+}
+
+// consumedPercent reports how much of a metered snapshot is spent, from the
+// fields GitHub sends today (percent_remaining, remaining) or an older used
+// count. ok is false when the snapshot says nothing about consumption.
+func consumedPercent(snap copilotSnapshot) (float64, bool) {
+	ent := 0.0
+	if snap.Entitlement != nil {
+		ent = *snap.Entitlement
+	}
+	switch {
+	case snap.Used != nil && ent > 0:
+		return *snap.Used / ent * 100, true
+	case snap.PercentRemaining != nil:
+		return 100 - *snap.PercentRemaining, true
+	case snap.Remaining != nil && ent > 0:
+		return (ent - *snap.Remaining) / ent * 100, true
+	case snap.QuotaRemaining != nil && ent > 0:
+		return (ent - *snap.QuotaRemaining) / ent * 100, true
+	}
+	return 0, false
+}
+
+func clampPercent(v float64) int {
+	pct := int(math.Round(v))
+	if pct < 0 {
+		return 0
+	}
+	if pct > 100 {
+		return 100
+	}
+	return pct
 }
 
 // snapshotLabels name the windows the UI shows, in display order.
@@ -477,10 +516,12 @@ func fetchCopilotUsage(ctx context.Context, githubToken string) (copilotUsage, e
 	return parsed, nil
 }
 
-// windowsOf maps quota snapshots to usage windows. A finite entitlement
-// with a used value yields a percent; unlimited snapshots show 0% used.
+// windowsOf maps quota snapshots to usage windows. Unlimited snapshots
+// (chat and completions on paid plans) are left out when a metered one is
+// there, so a Business account shows its premium requests, not a row that is
+// always full.
 func windowsOf(u copilotUsage) []provider.UsageWindow {
-	var windows []provider.UsageWindow
+	var metered, unlimited []provider.UsageWindow
 	for _, s := range snapshotLabels {
 		snap, ok := u.QuotaSnapshots[s.key]
 		if !ok {
@@ -488,37 +529,28 @@ func windowsOf(u copilotUsage) []provider.UsageWindow {
 		}
 		w := provider.UsageWindow{Label: s.label}
 		if snap.Unlimited {
-			windows = append(windows, w)
+			unlimited = append(unlimited, w)
 			continue
 		}
 		if snap.Entitlement == nil || *snap.Entitlement <= 0 {
-			continue
+			if snap.PercentRemaining == nil {
+				continue
+			}
 		}
-		if snap.Used != nil {
-			pct := int(*snap.Used / *snap.Entitlement * 100)
-			if pct < 0 {
-				pct = 0
-			}
-			if pct > 100 {
-				pct = 100
-			}
-			w.UsedPercent = pct
-		} else if snap.Entitled != nil && *snap.Entitled > 0 {
-			pct := int(*snap.Entitled / *snap.Entitlement * 100)
-			if pct < 0 {
-				pct = 0
-			}
-			if pct > 100 {
-				pct = 100
-			}
-			w.UsedPercent = pct
+		if used, ok := consumedPercent(snap); ok {
+			w.UsedPercent = clampPercent(used)
+		} else if snap.Entitled != nil && *snap.Entitled > 0 && snap.Entitlement != nil {
+			w.UsedPercent = clampPercent(*snap.Entitled / *snap.Entitlement * 100)
 		}
 		if t, err := time.ParseInLocation("2006-01-02", u.QuotaResetDate, time.Local); err == nil {
 			w.ResetsAt = t.Unix()
 		}
-		windows = append(windows, w)
+		metered = append(metered, w)
 	}
-	return windows
+	if len(metered) > 0 {
+		return metered
+	}
+	return unlimited
 }
 
 // ParseRateLimit requires the specific premium_request_exceeded error or
@@ -558,8 +590,11 @@ func (p *Provider) ParseRateLimit(ctx context.Context, a store.Account, status i
 		for _, s := range snapshotLabels {
 			snap, ok := usage.QuotaSnapshots[s.key]
 			// The legacy entitled display fallback does not establish how
-			// much quota was consumed. Require an explicit used count.
-			if ok && !snap.Unlimited && snap.Entitlement != nil && *snap.Entitlement > 0 && snap.Used != nil && *snap.Used >= *snap.Entitlement {
+			// much quota was consumed. Require a used or remaining count.
+			if !ok || snap.Unlimited {
+				continue
+			}
+			if used, known := consumedPercent(snap); known && used >= 100 {
 				exhausted = true
 				if t, err := time.ParseInLocation("2006-01-02", usage.QuotaResetDate, time.Local); err == nil && t.After(time.Now()) && t.After(latest) {
 					latest = t

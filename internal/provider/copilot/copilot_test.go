@@ -277,6 +277,43 @@ func TestFetchCopilotTokenExpiryFormats(t *testing.T) {
 	}
 }
 
+// GitHub's copilot_internal/user sends remaining counts, not a used one: a
+// Business seat with unlimited chat and completions and 300 premium requests.
+func TestUsageReadsRemainingFromBusinessSnapshot(t *testing.T) {
+	stubEndpoints(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"copilot_plan":"business","quota_reset_date":"2026-12-31",
+			"quota_snapshots":{
+				"chat":{"entitlement":0,"remaining":0,"percent_remaining":100,"unlimited":true,"quota_id":"chat"},
+				"completions":{"entitlement":0,"remaining":0,"percent_remaining":100,"unlimited":true,"quota_id":"completions"},
+				"premium_interactions":{"entitlement":300,"remaining":219,"quota_remaining":219,"percent_remaining":73,"unlimited":false,"overage_permitted":false,"quota_id":"premium_interactions"}}}`))
+	})
+	usage, err := New().Usage(context.Background(), store.Account{Provider: "copilot", Token: store.Token{RefreshToken: "ghu_token"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(usage.Windows) != 1 || usage.Windows[0].Label != "Premium Requests" || usage.Windows[0].UsedPercent != 27 {
+		t.Fatalf("windows = %+v, want only Premium Requests at 27%% used", usage.Windows)
+	}
+
+	for _, tc := range []struct {
+		snap string
+		want int
+	}{
+		{`{"entitlement":300,"remaining":150}`, 50},
+		{`{"entitlement":300,"quota_remaining":0}`, 100},
+		{`{"entitlement":300,"percent_remaining":0.4}`, 100},
+	} {
+		var snap copilotSnapshot
+		if err := json.Unmarshal([]byte(tc.snap), &snap); err != nil {
+			t.Fatal(err)
+		}
+		used, ok := consumedPercent(snap)
+		if !ok || clampPercent(used) != tc.want {
+			t.Errorf("%s: used %v (ok %v), want %d", tc.snap, used, ok, tc.want)
+		}
+	}
+}
+
 func TestUsage(t *testing.T) {
 	stubEndpoints(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/copilot_internal/user" {
@@ -303,17 +340,14 @@ func TestUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !usage.Available || len(usage.Windows) != 3 {
-		t.Fatalf("unexpected usage: %+v", usage)
+	if !usage.Available || len(usage.Windows) != 2 {
+		t.Fatalf("unexpected usage (the unlimited premium row is left out): %+v", usage)
 	}
 	if usage.Windows[0].Label != "Copilot Chat" || usage.Windows[0].UsedPercent != 50 {
 		t.Fatalf("chat window = %+v", usage.Windows[0])
 	}
 	if usage.Windows[1].Label != "Completions" || usage.Windows[1].UsedPercent != 25 {
 		t.Fatalf("completions window = %+v", usage.Windows[1])
-	}
-	if usage.Windows[2].Label != "Premium Requests" || usage.Windows[2].UsedPercent != 0 {
-		t.Fatalf("premium window = %+v", usage.Windows[2])
 	}
 	midnight, err := time.ParseInLocation("2006-01-02", "2026-09-25", time.Local)
 	if err != nil {
