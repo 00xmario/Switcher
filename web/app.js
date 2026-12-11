@@ -6,15 +6,22 @@ import { createRemote } from './remote.js';
 import { createHandback, remoteBannerHTML as hostBannerHTML, handbackBannerHTML, autostartHTML, machineWord } from './toggles.js';
 import { createPhoneSettings } from './phone-settings.js';
 import { createLoadPage } from './load-page.js';
+import { mount as mountMenuLoad } from './menu-load-settings.js';
 import { createInsightsPage } from './insights.js';
 import { switcherMark, playMark } from './brand.js';
 import { mergeInstallProgress, installProgressHTML, paintInstallProgress } from './update-progress.js';
 import { createLiveState } from './live-state.js';
 import { SECTIONS, navHTML, sectionHeadHTML, accountLayout, LAYOUTS, layoutChooserHTML, menuPreviewHTML, ladderHTML, bankedResetsRulesHTML, reserveVisualHTML, accountModesVisualHTML, antigravityModeHTML, securityHeroHTML } from './settings-visuals.js';
 
-// The load page: what is using this computer, or the host. The menu bar's
-// and the tray's load card open it as #load.
-const loadPage = createLoadPage({ api, root: document.getElementById('load-page') });
+// The load page: every computer's load, and what is using the one picked.
+// The menu bar's and the tray's load open it as #load, or #load/<id> for
+// one computer; the link follows the computer picked.
+const isLoadHash = hash => hash === '#load' || /^#load\/[a-z0-9]+$/.test(hash || '');
+const loadHashID = hash => (String(hash || '').match(/^#load\/([a-z0-9]+)$/) || [])[1] || null;
+const loadPage = createLoadPage({ api, root: document.getElementById('load-page'), onPick: id => {
+  if (document.getElementById('load-page').hidden) return;
+  if (globalThis.location?.hash !== `#load/${id}`) history.replaceState(null, '', `#load/${id}`);
+} });
 
 const providersEl = document.getElementById('providers');
 const resetFeedback = createResetFeedback({ getCard: id => [...providersEl.querySelectorAll('.account')].find(card => card.dataset.id === id) });
@@ -3095,8 +3102,9 @@ setPage = function (page) {
   document.getElementById('load-page').hidden = page !== 'load';
   loadPage.setActive(page === 'load');
   // The load page keeps its link, so a reload stays on it.
-  if (page === 'load' && globalThis.location?.hash !== '#load') history.replaceState(null, '', '#load');
-  if (page !== 'load' && globalThis.location?.hash === '#load') history.replaceState(null, '', location.pathname + location.search);
+  const onLoadLink = /^#load(\/[a-z0-9]+)?$/.test(globalThis.location?.hash || '');
+  if (page === 'load' && !onLoadLink) history.replaceState(null, '', '#load');
+  if (page !== 'load' && onLoadLink) history.replaceState(null, '', location.pathname + location.search);
   // Insights keeps its link too.
   if (page === 'insights' && globalThis.location?.hash !== '#insights') history.replaceState(null, '', '#insights');
   if (page !== 'insights' && globalThis.location?.hash === '#insights') history.replaceState(null, '', location.pathname + location.search);
@@ -3388,7 +3396,8 @@ async function renderSettings() {
             </div>
           </div>
         </div>
-      </div>`,
+      </div>
+      <div class="settings-card menu-load-card" id="menu-load-settings" aria-live="off"></div>`,
     switching: `
       <div class="settings-card set-ladder-card">
         <div class="set-card-head"><h3>When an account runs out</h3><p class="settings-sub">When the account in use runs out, Switcher goes down this list.</p></div>
@@ -3693,6 +3702,17 @@ async function renderSettings() {
     }
   });
 
+  const menuLoadRoot = settingsPage.querySelector('#menu-load-settings');
+  if (menuLoadRoot) {
+    mountMenuLoad(menuLoadRoot, {
+      api, toast, platform: data.platform,
+      save: async body => {
+        const res = await fetchWithCSRF('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not save setting');
+      },
+    });
+  }
+
   const usageBars = settingsPage.querySelector('#menu-usage-bars');
   usageBars?.addEventListener('change', async () => {
     try {
@@ -3881,12 +3901,12 @@ async function renderSettings() {
 }
 
 if (location.hash === '#settings' || location.hash.startsWith('#settings/')) setPage('settings');
-if (location.hash === '#load') setPage('load');
+if (isLoadHash(location.hash)) { loadPage.show(loadHashID(location.hash)); setPage('load'); }
 if (location.hash === '#insights') setPage('insights');
 // Links such as #settings/desktop open that section; #load the load page,
 // #insights the Insights page.
 window.addEventListener('hashchange', () => {
-  if (location.hash === '#load') { setPage('load'); return; }
+  if (isLoadHash(location.hash)) { loadPage.show(loadHashID(location.hash)); setPage('load'); return; }
   if (location.hash === '#insights') { setPage('insights'); return; }
   const id = (location.hash.match(/^#settings\/([a-z]+)$/) || [])[1];
   if (!id) return;

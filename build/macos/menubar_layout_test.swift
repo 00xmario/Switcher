@@ -761,8 +761,13 @@ func runLoadAndLimitFixtures() {
     requests.removeAll(); completions.removeAll()
     delegate.fetchLoadAsync()
     delegate.fetchLoadAsync()
-    guard requests.count == 1, requests[0].url?.path == "/api/system", requests[0].httpMethod == "GET", delegate.loadInFlight else {
-        fail("The load card must read /api/system, one reading at a time")
+    guard requests.count == 1, requests[0].url?.path == "/api/system/fleet", requests[0].httpMethod == "GET", delegate.loadInFlight else {
+        fail("The load must read every computer's, one reading at a time")
+    }
+    // A server without every computer's load gives one reading instead.
+    completions.removeFirst()(Data("404 page not found".utf8), response(404), nil)
+    guard requests.count == 2, requests[1].url?.path == "/api/system", delegate.loadInFlight else {
+        fail("A server without every computer's load must be asked for /api/system")
     }
     let gb = 1_073_741_824.0
     completions.removeFirst()(Data(#"{"machine":"k12","remote":true,"platform":"linux","available":true,"cpu":23,"cores":16,"memory":72,"memory_used":\#(22.9 * gb),"memory_total":\#(31.8 * gb),"gpu":94}"#.utf8), response(200), nil)
@@ -818,6 +823,123 @@ func runLoadAndLimitFixtures() {
     print("Load card and usage limits: OK")
 }
 
+// Every computer's load: the menu shows the ones chosen in Settings, as
+// rings, rows or the busiest reading, and moves them in place.
+func runFleetFixtures() {
+    var requests: [URLRequest] = []
+    var completions: [(Data?, URLResponse?, Error?) -> Void] = []
+    func response(_ status: Int) -> HTTPURLResponse {
+        HTTPURLResponse(url: URL(string: "https://fixture.invalid/fleet")!, statusCode: status, httpVersion: nil, headerFields: nil)!
+    }
+    func views<T: NSView>(_ type: T.Type, in menu: NSMenu) -> [T] {
+        func walk(_ view: NSView) -> [T] { ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap(walk) }
+        return menu.items.compactMap(\.view).flatMap(walk)
+    }
+    func texts(in menu: NSMenu) -> [String] { views(NSTextField.self, in: menu).map(\.stringValue) }
+    var runtime = MenuRuntime()
+    runtime.request = { request, completion in requests.append(request); completions.append(completion) }
+    runtime.deviceToken = { "fixture-device-token" }
+    let delegate = AppDelegate(runtime: runtime)
+    delegate.applyMenuState(AppState(accounts: [], order: [], hidden: [], version: "fixture-1", update: nil,
+        menu_usage_bars: true, reset_notifications: false, awake: AwakeState(supported: true, active: false),
+        remote: RemoteInfo(role: "client", host: "k12", connected: true)))
+    let gb = 1_073_741_824.0
+    let host = FleetMachine(id: "host", role: "host", machine: "k12", platform: "linux", available: true,
+        cpu: 21, cores: 16, memory: 13, memory_used: 4 * gb, memory_total: 29.6 * gb, menu: true)
+    let mac = FleetMachine(id: "self", role: "device", this: true, machine: "Mario's MacBook Pro with a long name", platform: "darwin",
+        available: true, cpu: 34, cores: 12, memory: 71, memory_used: 25.6 * gb, memory_total: 36 * gb, gpu: 22, menu: true)
+    let mini = FleetMachine(id: "a1b2c3d4e5f60718", role: "device", machine: "M1 mini", platform: "darwin", available: true,
+        cpu: 93, cores: 8, memory: 58, gpu: 4, menu: true)
+    let studio = FleetMachine(id: "0f1e2d3c4b5a6978", role: "device", machine: "studio", platform: "darwin", available: false,
+        reason: "offline", seen_at: Date().timeIntervalSince1970 - 25 * 60, menu: true)
+
+    delegate.fetchLoadAsync()
+    guard requests.count == 1, requests[0].url?.path == "/api/system/fleet" else { fail("The menu must read every computer's load") }
+    let answer = try! JSONEncoder().encode(LoadFleet(machines: [host, { var m = mac; m.menu = false; return m }()], layout: "auto", auto: true))
+    completions.removeFirst()(answer, response(200), nil)
+    // Automatic, one computer: its rings, two of them as k12 reads no GPU.
+    var gauges = views(LoadGaugeView.self, in: delegate.menu)
+    guard gauges.map(\.kind) == ["cpu", "memory"], gauges[0].value == 21, texts(in: delegate.menu).contains("k12"),
+          texts(in: delegate.menu).contains("host"), !texts(in: delegate.menu).contains(where: { $0.hasPrefix("Mario") }) else {
+        fail("One computer must show as its rings, without an empty GPU: \(gauges.map(\.kind)) \(texts(in: delegate.menu))")
+    }
+    // The same computers again move the rings in place.
+    var next = delegate.systemFleet!
+    next = LoadFleet(machines: next.machines.map { var m = $0; if m.id == "host" { m.cpu = 77 }; return m }, layout: next.layout, auto: next.auto)
+    delegate.applyFleet(next)
+    guard views(LoadGaugeView.self, in: delegate.menu).first === gauges[0], gauges[0].value == 77 else {
+        fail("A new reading must move the rings in place")
+    }
+    guard let link = views(ClickableRow.self, in: delegate.menu).first(where: { $0.toolTip == "See what is using k12" }) else {
+        fail("The rings must open k12's load page")
+    }
+    link.onClicked?()
+    guard delegate.openedLoadID == "host" else { fail("The rings must open the load page at k12") }
+
+    // Rows: one line each, the GPU column kept as some computers have one.
+    delegate.applyFleet(LoadFleet(machines: [host, mac, mini, studio], layout: "rows", auto: false))
+    let cells = views(FleetCellView.self, in: delegate.menu)
+    guard cells.count == 9, texts(in: delegate.menu).contains("Computers"), texts(in: delegate.menu).contains("4"),
+          texts(in: delegate.menu).contains("Offline · seen 25 min ago"), views(LoadGaugeView.self, in: delegate.menu).isEmpty else {
+        fail("Rows must show three readings for each computer that has them: \(cells.count) \(texts(in: delegate.menu))")
+    }
+    guard cells.first(where: { $0.kind == "cpu" && $0.value == 93 }) != nil, cells.contains(where: { $0.kind == "gpu" && $0.valueText == "–" }) else {
+        fail("Rows must show each computer's readings, and a dash where it has none")
+    }
+    // Nothing overlaps: a long name stops before the first value.
+    for row in views(ClickableRow.self, in: delegate.menu) {
+        let fields = row.subviews.compactMap { $0 as? NSTextField }
+        let values = row.subviews.compactMap { $0 as? FleetCellView }
+        for field in fields { for value in values where field.frame.intersects(value.frame) { fail("\(field.stringValue) overlaps a value") } }
+        for (i, a) in values.enumerated() { for b in values[(i + 1)...] where a.frame.intersects(b.frame) { fail("Two values overlap") } }
+    }
+    guard let miniRow = views(ClickableRow.self, in: delegate.menu).first(where: { $0.toolTip == "See what is using M1 mini" }) else {
+        fail("A row must open its computer's load page")
+    }
+    miniRow.onClicked?()
+    guard delegate.openedLoadID == "a1b2c3d4e5f60718" else { fail("A row must open the load page at its computer") }
+    let cpu = cells.first { $0.kind == "cpu" && $0.value == 93 }!
+    delegate.applyFleet(LoadFleet(machines: [host, mac, { var m = mini; m.cpu = 12; return m }(), studio], layout: "rows", auto: false))
+    guard views(FleetCellView.self, in: delegate.menu).contains(where: { $0 === cpu }), cpu.value == 12 else {
+        fail("A new reading must move the rows in place")
+    }
+
+    // Busiest: one set of rings, the highest of each and where it is.
+    delegate.applyFleet(LoadFleet(machines: [host, mac, mini, studio], layout: "peak", auto: false))
+    gauges = views(LoadGaugeView.self, in: delegate.menu)
+    guard gauges.map(\.kind) == ["cpu", "memory", "gpu"], gauges[0].value == 93, gauges[0].detailText == "on M1 mini",
+          gauges[1].detailText == "on Mario's MacBook Pro with a long name", texts(in: delegate.menu).contains("Busiest"),
+          texts(in: delegate.menu).contains("3 of 4 reporting") else {
+        fail("Busiest must show the highest reading of each: \(gauges.map { ($0.kind, $0.valueText, $0.detailText) })")
+    }
+
+    // Rings for each, the offline one saying since when.
+    delegate.applyFleet(LoadFleet(machines: [host, mac, mini, studio], layout: "rings", auto: false))
+    gauges = views(LoadGaugeView.self, in: delegate.menu)
+    guard gauges.count == 2 + 3 + 3, texts(in: delegate.menu).contains("Offline · seen 25 min ago"), texts(in: delegate.menu).contains("this") else {
+        fail("Rings must show each computer: \(gauges.count) \(texts(in: delegate.menu))")
+    }
+    // A head's long name gives way to its tag, never under it.
+    for item in delegate.menu.items {
+        guard let head = item.view, head.toolTip?.hasPrefix("How busy") == true else { continue }
+        let fields = head.subviews.compactMap { $0 as? NSTextField }
+        let pills = head.subviews.filter { !($0 is NSTextField) && !($0 is NSImageView) && $0.subviews.contains { $0 is NSTextField } }
+        for field in fields { for pill in pills where field.frame.intersects(pill.frame) { fail("\(field.stringValue) runs under its tag") } }
+    }
+
+    // None chosen: no load at all.
+    delegate.applyFleet(LoadFleet(machines: [{ var m = host; m.menu = false; return m }()], layout: "auto", auto: false))
+    guard views(LoadGaugeView.self, in: delegate.menu).isEmpty, views(FleetCellView.self, in: delegate.menu).isEmpty,
+          !views(NSView.self, in: delegate.menu).contains(where: { $0.toolTip?.hasPrefix("How busy") == true }) else {
+        fail("With no computers chosen the menu shows no load")
+    }
+    guard fleetOffText(FleetMachine(id: "x", available: false, reason: "waiting")) == "Waiting for its first reading",
+          agoText(30) == "just now", agoText(3 * 3600) == "3 h ago" else {
+        fail("Why a computer has no reading is worded wrong")
+    }
+    print("Every computer's load: OK")
+}
+
 @main
 struct MenuBarLayoutTest {
     static func main() {
@@ -829,6 +951,7 @@ struct MenuBarLayoutTest {
         runHostAndHandBackFixtures()
         runLiveStateFixtures()
         runLoadAndLimitFixtures()
+        runFleetFixtures()
         guard planNames["free"] == "Free" else { fail("Free accounts must not display a paid tier") }
         guard planLabel("go") == "Go", planLabel("plus") == "Plus", planLabel("team") == "Team",
               planLabel("business") == "Business", planLabel("self_serve_business") == "Self Serve Business",

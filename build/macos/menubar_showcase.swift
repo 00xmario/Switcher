@@ -12,16 +12,42 @@ struct MenuShowcase {
         try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
         for (theme, name) in [("dark", NSAppearance.Name.darkAqua), ("light", NSAppearance.Name.aqua)] {
             app.appearance = NSAppearance(named: name)
-            for scene in ["menu", "limit"] {
+            for scene in ["menu", "limit", "load-rings", "load-rows", "load-peak", "load-one"] {
                 let delegate = AppDelegate(runtime: offline())
                 delegate.applyMenuState(demoState())
-                delegate.applyLoad(SystemLoad(available: true, machine: "MacBook Pro", remote: false, platform: "darwin",
-                    cpu: 23, cores: 12, memory: 61, memory_used: 14.6 * 1_073_741_824, memory_total: 24 * 1_073_741_824, gpu: 18))
+                if scene.hasPrefix("load-") {
+                    delegate.applyFleet(demoFleet(String(scene.dropFirst(5))))
+                } else {
+                    delegate.applyLoad(SystemLoad(available: true, machine: "MacBook Pro", remote: false, platform: "darwin",
+                        cpu: 23, cores: 12, memory: 61, memory_used: 14.6 * 1_073_741_824, memory_total: 24 * 1_073_741_824, gpu: 18))
+                }
                 if scene == "limit" { delegate.toggleLimitChoices("claude-work") }
                 render(delegate.menu, appearance: NSAppearance(named: name)!, to: "\(out)/menu-\(scene)-\(theme)")
             }
         }
         print("Menu showcase written to \(out)")
+    }
+
+    // Every computer's load, made up: the host, this Mac, a busy mini and
+    // one that went to sleep. "one" is the host alone, as most menus are.
+    static func demoFleet(_ layout: String) -> LoadFleet {
+        let gb = 1_073_741_824.0
+        let now = Date().timeIntervalSince1970
+        var machines = [
+            FleetMachine(id: "host", role: "host", machine: "k12", platform: "linux", available: true,
+                cpu: 18, cores: 16, memory: 13, memory_used: 4 * gb, memory_total: 29.6 * gb, menu: true),
+            FleetMachine(id: "self", role: "device", this: true, machine: "MacBook Pro", platform: "darwin", available: true,
+                cpu: 34, cores: 12, memory: 71, memory_used: 25.6 * gb, memory_total: 36 * gb, gpu: 22, menu: true),
+            FleetMachine(id: "a1b2c3d4e5f60718", role: "device", machine: "M1 mini", platform: "darwin", available: true,
+                cpu: 93, cores: 8, memory: 58, memory_used: 9.3 * gb, memory_total: 16 * gb, gpu: 4, menu: true),
+            FleetMachine(id: "0f1e2d3c4b5a6978", role: "device", machine: "studio", platform: "darwin", available: false,
+                reason: "offline", seen_at: now - 25 * 60, menu: true),
+        ]
+        if layout == "one" {
+            for i in machines.indices { machines[i].menu = machines[i].id == "host" }
+            return LoadFleet(machines: machines, layout: "auto", auto: true)
+        }
+        return LoadFleet(machines: machines, layout: layout, auto: false)
     }
 
     // A runtime that answers nothing, so the menu shows only what it is given.

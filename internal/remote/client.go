@@ -108,6 +108,8 @@ type Client struct {
 	// skill is the host's skill as last read, for the settings page.
 	skill skillCache
 	usage usageCache
+	// fleet keeps the host's last answer about every computer's load.
+	fleet fleetCache
 	// CallbackReady checks that this computer's own OAuth callback port is
 	// held by Switcher before a remote browser sign-in is offered to the user.
 	CallbackReady func(signInURL string) error

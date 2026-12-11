@@ -529,6 +529,9 @@ func run(port, desktopRelayPort int) {
 		Quit: func() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) },
 	}
 	onLoginSaved = api.StateChanged
+	// A computer paired with a host sends it its load, so every computer
+	// can show every other's.
+	go api.SendLoads(context.Background())
 	// The paired computers' latest usage, kept in memory only, is written
 	// before an update or a change of listeners replaces this process.
 	reexec.BeforeExec(api.UsageDevices.Flush)

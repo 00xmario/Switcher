@@ -50,6 +50,9 @@ type Settings struct {
 	// "" or "local" reads passively from agy's statusLine (zero Google OAuth);
 	// "oauth" opts in to legacy direct Google OAuth sign-in and polling.
 	AntigravityMode string `json:"antigravity_mode,omitempty"`
+	// MenuLoad chooses which computers' load the menu bar shows, and how.
+	// nil shows the computer doing the work, in the automatic layout.
+	MenuLoad *MenuLoad `json:"menu_load,omitempty"`
 	// AntigravityLocalEnabled records that the user opted in to displaying
 	// local agy quota in Switcher.
 	AntigravityLocalEnabled bool `json:"antigravity_local_enabled,omitempty"`
@@ -145,7 +148,21 @@ func cloneSettings(st Settings) Settings {
 		value := *st.AutoSwitchClaude
 		st.AutoSwitchClaude = &value
 	}
+	if st.MenuLoad != nil {
+		value := *st.MenuLoad
+		if value.Machines != nil {
+			value.Machines = append([]string{}, value.Machines...)
+		}
+		st.MenuLoad = &value
+	}
 	return st
+}
+
+// MenuLoad is the menu bar's choice of computers and layout. Machines nil
+// means the computer doing the work; empty means none.
+type MenuLoad struct {
+	Machines []string `json:"machines"`
+	Layout   string   `json:"layout,omitempty"`
 }
 
 // Save persists the settings atomically.

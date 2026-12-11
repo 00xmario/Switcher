@@ -1,0 +1,66 @@
+/* Every computer's load as the menu bar shows it (fleet.js): the Linux
+   tray's panel and the Settings preview draw it. Rings calm in the accent
+   colour, amber when busy, red when strained; values ease between readings. */
+.fleet-menu { --fl-track: var(--track, color-mix(in srgb, var(--dim) 22%, transparent)); display: flex; flex-direction: column; gap: 12px; }
+.fleet-menu .fl-machine { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.fleet-menu .fl-head { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 0 2px; font-size: 13px; }
+.fleet-menu .fl-icon { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; color: var(--text); }
+.fleet-menu .fl-icon svg { width: 100%; height: 100%; }
+.fleet-menu .fl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.fleet-menu .fl-tag {
+  flex: none; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--dim) 14%, transparent);
+  color: var(--dim); font-size: 10.5px; font-weight: 600; letter-spacing: .02em;
+}
+.fleet-menu .fl-note { margin-left: auto; color: var(--dim); font-size: 11.5px; white-space: nowrap; }
+.fleet-menu .fl-live { flex: none; width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--accent); animation: fl-breathe 2s ease-in-out infinite; }
+.fleet-menu .fl-note + .fl-live { margin-left: 8px; }
+.fleet-menu .fl-live.is-off { background: var(--faint); animation: none; }
+@keyframes fl-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+
+.fleet-menu .fl-card { display: block; padding: 0; color: inherit; text-decoration: none; overflow: hidden; }
+.fleet-menu .is-link { transition: background .15s ease, border-color .15s ease; }
+.fleet-menu .is-link:hover { background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.fleet-menu .is-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fleet-menu .fl-off { margin: 0; padding: 12px 14px; color: var(--dim); font-size: 12.5px; }
+
+.fleet-menu .gauges { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); padding: 12px 6px 10px; }
+.fleet-menu .gauge { display: flex; flex-direction: column; align-items: center; min-width: 0; --tone: var(--accent); }
+.fleet-menu .gauge.is-busy, .fleet-menu .fl-cell.is-busy { --tone: var(--warn); }
+.fleet-menu .gauge.is-strained, .fleet-menu .fl-cell.is-strained { --tone: var(--danger); }
+.fleet-menu .gauge.is-unknown, .fleet-menu .fl-cell.is-unknown { --tone: var(--faint); }
+.fleet-menu .ring { position: relative; width: 52px; height: 52px; }
+.fleet-menu .ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+.fleet-menu .ring circle { fill: none; stroke-width: 4.5; }
+.fleet-menu .ring-track { stroke: var(--fl-track); }
+.fleet-menu .ring-arc { stroke: var(--tone); stroke-linecap: round; transition: stroke-dasharray .7s cubic-bezier(.2, .8, .2, 1), stroke .4s ease; }
+.fleet-menu .ring-value { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.fleet-menu .ring-value small { margin-left: 1px; color: var(--dim); font-size: 9.5px; font-weight: 500; }
+.fleet-menu .gauge-label { margin-top: 5px; font-size: 12.5px; font-weight: 550; }
+.fleet-menu .gauge-detail { max-width: 100%; min-height: 16px; overflow: hidden; color: var(--dim); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Rows: a table with one line per computer. The name takes what the three
+   columns leave; a value and its bar share a column and never overlap. */
+.fleet-menu .fl-table { padding: 4px 0; }
+.fleet-menu .fl-cols, .fleet-menu .fl-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) repeat(var(--cols, 3), 46px); column-gap: 9px; align-items: center; padding: 0 12px;
+}
+.fleet-menu .fl-cols { padding-top: 4px; padding-bottom: 2px; color: var(--dim); font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.fleet-menu .fl-cols span + span { text-align: right; }
+.fleet-menu .fl-row { min-height: 36px; color: inherit; text-decoration: none; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+.fleet-menu .fl-cols + .fl-row { border-top: 0; }
+.fleet-menu .fl-row-name { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; font-weight: 600; }
+.fleet-menu .fl-row-name .fl-icon { width: 16px; height: 16px; color: var(--dim); }
+.fleet-menu .fl-row-name.is-this .fl-icon { color: var(--accent); }
+.fleet-menu .fl-row-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fleet-menu .fl-cell { --tone: var(--accent); display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; }
+.fleet-menu .fl-cell b { text-align: right; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.fleet-menu .fl-cell b small { margin-left: 1px; color: var(--dim); font-size: 9.5px; font-weight: 500; }
+.fleet-menu .fl-cell i { display: block; height: 4px; overflow: hidden; border-radius: 999px; background: var(--fl-track); }
+.fleet-menu .fl-cell s { display: block; height: 100%; border-radius: inherit; background: var(--tone); text-decoration: none; transition: width .7s cubic-bezier(.2, .8, .2, 1), background .4s ease; }
+.fleet-menu .fl-row-off { grid-column: 2 / -1; overflow: hidden; color: var(--dim); font-size: 12px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.fleet-menu .fl-row.is-off .fl-row-name { color: var(--dim); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fleet-menu .ring-arc, .fleet-menu .fl-cell s { transition: none; }
+  .fleet-menu .fl-live { animation: none; }
+}

@@ -1,8 +1,13 @@
-// The load page: how busy the computer doing the work is, over the last two
-// minutes, and what is using it, by application. It is this computer, or,
-// while this one uses a paired host's accounts, the host. It reads
-// GET /api/system/apps every two seconds, only while it is open.
+// The load page: every computer's load, and for the one picked, how busy it
+// has been over the last two minutes and what is using it, by application.
+// The computers are this one, the host whose accounts it uses, and the
+// others paired with that host; each sends its load to the host. It reads
+// GET /api/system/fleet and the picked computer's apps every two seconds,
+// only while it is open. An older Switcher gives one computer, from
+// GET /api/system/apps.
 import { level, gigabytes } from './load-card.js';
+import { esc } from './account-cards.js';
+import { nameOf, tagOf, iconOf, offText, offTip, valueOf } from './fleet.js';
 
 const POLL_MS = 2000;
 const HISTORY = 60; // two minutes of readings
@@ -86,6 +91,7 @@ function shellHTML() {
       <p class="usage-crumb">Load <span class="crumb-sep">/</span> <span data-load-machine>This computer</span> <span class="load-host-chip" data-load-host hidden>host</span></p>
       <p class="load-live-note"><span class="load-live-dot" aria-hidden="true"></span><span data-load-status>Connecting…</span></p>
     </div>
+    <div class="load-fleet" data-load-fleet role="tablist" aria-label="Computers" hidden></div>
     <p class="load-off-note" data-load-off hidden></p>
     <div class="load-metrics">${METRICS.map(metricHTML).join('')}</div>
     <div class="usage-breakdown load-apps">
@@ -128,10 +134,43 @@ function monogram(name) {
   return letter.toUpperCase();
 }
 
-export function createLoadPage({ api, root, onVisible = () => {} }) {
+// tileHTML is one computer in the row at the top: its name, and its three
+// readings as small bars, with how its processor moved behind them.
+function tileHTML(m, picked, points, now) {
+  // A computer without a graphics reading shows two, not an empty third.
+  const shownMetrics = METRICS.filter(x => x.id !== 'gpu' || Number.isFinite(valueOf(m, 'gpu')));
+  const cells = m.available ? shownMetrics.map(x => {
+    const v = valueOf(m, x.id);
+    const known = Number.isFinite(v);
+    return `<span class="lf-cell is-${known ? level(v) : 'unknown'}"><span class="lf-cell-label">${x.label}</span><b>${known ? `${v}<small>%</small>` : '–'}</b><i><s style="width:${known ? v : 0}%"></s></i></span>`;
+  }).join('') : `<span class="lf-off" title="${esc(offTip(m))}">${esc(offText(m, now))}</span>`;
+  const { line, area } = sparkPath(points || []);
+  const tag = tagOf(m);
+  return `<button type="button" class="lf-tile${picked ? ' is-picked' : ''}${m.available ? '' : ' is-off'}" role="tab" aria-selected="${picked}" data-load-pick="${esc(m.id)}">
+      <svg class="lf-spark" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true"><path class="lf-spark-area" d="${area}"/><path class="lf-spark-line" d="${line}" vector-effect="non-scaling-stroke"/></svg>
+      <span class="lf-head"><span class="lf-icon" aria-hidden="true">${iconOf(m)}</span><span class="lf-name">${esc(nameOf(m))}</span>${tag ? `<span class="lf-tag">${esc(tag)}</span>` : ''}<span class="lf-dot${m.available ? '' : ' is-off'}" aria-hidden="true"></span></span>
+      <span class="lf-cells" style="--cols:${m.available ? shownMetrics.length : 1}">${cells}</span>
+    </button>`;
+}
+
+// pickFrom chooses the computer to show: the one asked for, if listed, or
+// the first the menu shows, or this one.
+export function pickFrom(fleet, wanted) {
+  const machines = fleet?.machines || [];
+  if (wanted && machines.some(m => m.id === wanted)) return wanted;
+  return (machines.find(m => m.menu) || machines.find(m => m.id === 'self') || machines[0])?.id || 'self';
+}
+
+export function createLoadPage({ api, root, onVisible = () => {}, onPick = () => {} }) {
   let active = false, timer = null, inFlight = false, view = null, machine = null, lastAt = 0;
   let sort = 'cpu', expanded = false, failures = 0;
-  const history = { cpu: [], memory: [], gpu: [] };
+  // Every computer's readings, by id, and the computer picked.
+  let fleet = null, legacy = false, picked = null, wanted = null;
+  const histories = new Map();
+  const historyOf = id => {
+    if (!histories.has(id)) histories.set(id, { cpu: [], memory: [], gpu: [] });
+    return histories.get(id);
+  };
   root.innerHTML = shellHTML();
   const $ = sel => root.querySelector(sel);
 
@@ -148,10 +187,71 @@ export function createLoadPage({ api, root, onVisible = () => {} }) {
       renderApps(true);
     }));
     $('[data-load-more]').addEventListener('click', () => { expanded = !expanded; renderApps(true); });
+    $('[data-load-fleet]').addEventListener('click', event => {
+      const tile = event.target.closest('[data-load-pick]');
+      if (tile) pick(tile.dataset.loadPick);
+    });
   }
   bindControls();
 
+  // pick shows another computer: its history is kept, its apps are asked
+  // for at once.
+  function pick(id) {
+    if (id === picked) return;
+    wanted = id;
+    picked = id;
+    view = null;
+    expanded = false;
+    $('[data-load-list]').innerHTML = '';
+    onPick(id);
+    renderFleet();
+    renderHead();
+    renderMetrics();
+    renderApps(true);
+    clearTimeout(timer);
+    poll();
+  }
+
+  const pickedMachine = () => fleet?.machines?.find(m => m.id === picked) || null;
+
+  function renderFleet() {
+    const strip = $('[data-load-fleet]');
+    const machines = fleet?.machines || [];
+    strip.hidden = legacy || machines.length < 2;
+    if (strip.hidden) return;
+    const now = Date.now() / 1000;
+    // Tiles are kept by computer, so their bars ease.
+    const existing = new Map([...strip.children].map(el => [el.dataset.loadPick, el]));
+    machines.forEach((m, index) => {
+      const fresh = document.createElement('div');
+      fresh.innerHTML = tileHTML(m, m.id === picked, historyOf(m.id).cpu, now);
+      const next = fresh.firstElementChild;
+      let tile = existing.get(m.id);
+      existing.delete(m.id);
+      if (tile && tile.querySelectorAll('.lf-cell').length === next.querySelectorAll('.lf-cell').length && tile.classList.contains('is-off') === next.classList.contains('is-off')) {
+        tile.className = next.className;
+        tile.setAttribute('aria-selected', next.getAttribute('aria-selected'));
+        tile.querySelector('.lf-head').innerHTML = next.querySelector('.lf-head').innerHTML;
+        tile.querySelector('.lf-spark').innerHTML = next.querySelector('.lf-spark').innerHTML;
+        const cells = tile.querySelectorAll('.lf-cell'), nextCells = next.querySelectorAll('.lf-cell');
+        cells.forEach((cell, i) => {
+          cell.className = nextCells[i].className;
+          cell.querySelector('b').innerHTML = nextCells[i].querySelector('b').innerHTML;
+          cell.querySelector('s').style.width = nextCells[i].querySelector('s').style.width;
+        });
+        const off = tile.querySelector('.lf-off'), nextOff = next.querySelector('.lf-off');
+        if (off && nextOff) { off.textContent = nextOff.textContent; off.title = nextOff.title; }
+      } else {
+        tile?.remove();
+        tile = next;
+      }
+      if (strip.children[index] !== tile) strip.insertBefore(tile, strip.children[index] || null);
+    });
+    for (const el of existing.values()) el.remove();
+  }
+
   function renderMetrics() {
+    const history = historyOf(legacy ? 'legacy' : picked);
     for (const m of METRICS) {
       const card = root.querySelector(`[data-metric="${m.id}"]`);
       const v = value(view, m.id);
@@ -175,16 +275,17 @@ export function createLoadPage({ api, root, onVisible = () => {} }) {
     const gpuButton = root.querySelector('[data-load-sort="gpu"]');
     const gpuApps = !!view?.gpu_apps;
     gpuButton.disabled = !gpuApps;
-    gpuButton.title = gpuApps ? '' : `${view?.remote ? view.machine || 'The host' : 'This computer'} does not report graphics use per app`;
+    gpuButton.title = gpuApps ? '' : `${titleOf()} does not report graphics use per app`;
     if (sort === 'gpu' && !gpuApps) {
       sort = 'cpu';
       root.querySelectorAll('[data-load-sort]').forEach(b => { b.classList.toggle('active', b.dataset.loadSort === 'cpu'); b.setAttribute('aria-checked', String(b.dataset.loadSort === 'cpu')); });
     }
     const ranked = view?.available ? rank(view, sort) : [];
     note.textContent = !view?.available ? ''
+      : view.reason === 'pending' ? `Asking ${titleOf()} for its apps…`
       : view.apps_unavailable ? 'Could not list the apps this time; trying again.'
       : ranked.length === 0 ? 'No apps to show yet.'
-      : `${view.processes} processes running${view.remote ? ` on ${view.machine}` : ''}`;
+      : `${view.processes} processes running${view.remote ? ` on ${titleOf()}` : ''}`;
     const shown = expanded ? ranked : ranked.slice(0, ROWS);
     const more = $('[data-load-more]');
     more.hidden = ranked.length <= ROWS;
@@ -223,23 +324,70 @@ export function createLoadPage({ api, root, onVisible = () => {} }) {
     if (fromClick) list.scrollTop = 0;
   }
 
+  // titleOf names the computer shown.
+  function titleOf() {
+    const m = pickedMachine();
+    if (m) return nameOf(m);
+    return view?.remote ? (view.machine || 'Host') : (view?.machine || 'This computer');
+  }
+
   function renderHead() {
-    const name = view?.remote ? (view.machine || 'Host') : (view?.machine || 'This computer');
+    const m = pickedMachine();
+    const name = titleOf();
     $('[data-load-machine]').textContent = name;
-    $('[data-load-host]').hidden = !view?.remote;
+    const chip = $('[data-load-host]');
+    const tag = m ? tagOf(m) : view?.remote ? 'host' : '';
+    chip.hidden = !tag;
+    chip.textContent = tag;
     const status = $('[data-load-status]');
     const off = $('[data-load-off]');
-    root.classList.toggle('is-offline', !view?.available);
-    if (!view) { status.textContent = failures ? 'Not reachable' : 'Connecting…'; off.hidden = true; return; }
-    if (view.available) {
-      status.textContent = view.remote ? `Live from ${name}` : 'Live';
+    const available = m ? m.available : view?.available;
+    root.classList.toggle('is-offline', !available);
+    if (!view && !m) { status.textContent = failures ? 'Not reachable' : 'Connecting…'; off.hidden = true; return; }
+    if (available) {
+      status.textContent = m ? (m.id === 'self' ? 'Live' : `Live from ${name}`) : view.remote ? `Live from ${name}` : 'Live';
       off.hidden = true;
-    } else {
-      status.textContent = 'No reading';
-      off.hidden = false;
-      off.textContent = view.reason === 'unreachable' ? `Can't reach ${name} right now. Readings return when it answers.`
-        : view.reason === 'update' ? `Update ${name} to Switcher 1.28.0 or later to see what is using it.`
-        : 'Load readings are not available on this computer.';
+      return;
+    }
+    status.textContent = 'No reading';
+    off.hidden = false;
+    const reason = m ? m.reason : view.reason;
+    off.textContent = reason === 'unreachable' ? `Can't reach ${name} right now. Readings return when it answers.`
+      : reason === 'update' ? `Update ${name} to see what is using it.`
+      : m && (reason === 'offline' || reason === 'waiting') ? `${offTip(m)} Its readings return when it sends them again.`
+      : 'Load readings are not available on this computer.';
+  }
+
+  // record adds a step to every computer's history: the history is two
+  // minutes of time, one slot per two-second step; steps with no reading
+  // (a failure, a hidden tab, a slow answer) are gaps, and after a gap
+  // longer than the history it starts again.
+  function record(readings) {
+    const now = Date.now();
+    // A late answer is not a missed step; two steps with none is.
+    const missed = lastAt ? Math.max(0, Math.floor((now - lastAt) / POLL_MS) - 1) : 0;
+    lastAt = now;
+    const ids = new Set([...histories.keys(), ...readings.keys()]);
+    for (const id of ids) {
+      const history = historyOf(id);
+      const reading = readings.get(id);
+      for (const m of METRICS) {
+        if (missed >= HISTORY) history[m.id] = [];
+        else for (let i = 0; i < missed; i++) history[m.id].push(NaN);
+        history[m.id].push(reading ? value(reading, m.id) : NaN);
+        history[m.id].splice(0, Math.max(0, history[m.id].length - HISTORY));
+      }
+    }
+  }
+
+  async function readFleet() {
+    if (legacy) return null;
+    try {
+      return await api('/api/system/fleet');
+    } catch (error) {
+      if (error?.status === 404) legacy = true;
+      if (legacy) return null;
+      throw error;
     }
   }
 
@@ -247,42 +395,43 @@ export function createLoadPage({ api, root, onVisible = () => {} }) {
     if (!active || inFlight) return;
     inFlight = true;
     const startedAt = Date.now();
-    // The history is two minutes of time, one slot per two-second step:
-    // steps with no reading (a failure, a hidden tab, a slow answer) are
-    // gaps, and after a gap longer than the history it starts again.
-    const push = next => {
-      const now = Date.now();
-      // A late answer is not a missed step; two steps with none is.
-      const missed = lastAt ? Math.max(0, Math.floor((now - lastAt) / POLL_MS) - 1) : 0;
-      lastAt = now;
-      for (const m of METRICS) {
-        if (missed >= HISTORY) history[m.id] = [];
-        else for (let i = 0; i < missed; i++) history[m.id].push(NaN);
-        history[m.id].push(value(next, m.id));
-        history[m.id].splice(0, Math.max(0, history[m.id].length - HISTORY));
-      }
-    };
     try {
-      const next = await api('/api/system/apps');
+      const nextFleet = await readFleet();
       if (!active) return;
-      failures = 0;
-      // Another computer's history is not this one's.
-      const id = `${next.remote ? 'host' : 'here'}:${next.machine}`;
-      if (id !== machine) {
-        machine = id;
-        for (const k of Object.keys(history)) history[k] = [];
+      if (nextFleet) {
+        fleet = nextFleet;
+        const before = picked;
+        picked = pickFrom(fleet, wanted || picked);
+        if (before !== picked) view = null;
+        const asked = picked;
+        const apps = await api(`/api/system/fleet/apps?id=${encodeURIComponent(asked)}`).catch(() => null);
+        if (!active) return;
+        if (asked === picked) view = apps || view;
+        record(new Map(fleet.machines.map(m => [m.id, m.available ? m : null])));
+      } else {
+        // An older Switcher: one computer, the one doing the work.
+        const next = await api('/api/system/apps');
+        if (!active) return;
+        // Another computer's history is not this one's.
+        const id = `${next.remote ? 'host' : 'here'}:${next.machine}`;
+        if (id !== machine) {
+          machine = id;
+          histories.delete('legacy');
+        }
+        view = next;
+        record(new Map([['legacy', view]]));
       }
-      view = next;
-      push(view);
+      failures = 0;
     } catch {
       if (!active) return;
       failures++;
-      push(null);
-      if (failures > 2) view = null;
+      record(new Map());
+      if (failures > 2) { view = null; fleet = null; }
     } finally {
       inFlight = false;
     }
     if (!active || document.hidden) return;
+    renderFleet();
     renderHead();
     renderMetrics();
     renderApps();
@@ -314,12 +463,22 @@ export function createLoadPage({ api, root, onVisible = () => {} }) {
     setActive(false);
     view = null;
     machine = null;
+    fleet = null;
+    legacy = false;
+    picked = null;
+    wanted = null;
     lastAt = 0;
     failures = 0;
-    for (const k of Object.keys(history)) history[k] = [];
+    histories.clear();
     root.innerHTML = shellHTML();
     bindControls();
   }
 
-  return { setActive, reset, get active() { return active; } };
+  // show asks for a computer by id, as a link to #load/<id> does.
+  function show(id) {
+    wanted = id || null;
+    if (fleet && id) pick(pickFrom(fleet, id));
+  }
+
+  return { setActive, reset, show, get active() { return active; } };
 }

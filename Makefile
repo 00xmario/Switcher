@@ -98,6 +98,9 @@ verify-common:
 	node web/load-card_test.mjs
 	node --check web/load-page.js
 	node web/load-page_test.mjs
+	node --check web/fleet.js
+	node --check web/menu-load-settings.js
+	node web/fleet_test.mjs
 	node --check web/insights.js
 	node web/insights_test.mjs
 	node --check web/share-card.js

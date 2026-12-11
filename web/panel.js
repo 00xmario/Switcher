@@ -6,6 +6,7 @@ import { switcherMark, playMark } from './brand.js';
 import * as cards from './account-cards.js';
 import { PROVIDERS, OUTCOMES, esc, resetAsk } from './account-cards.js';
 import * as loadCard from './load-card.js';
+import * as fleetMenu from './fleet.js';
 
 // The panel marks the account the Mac menu marks: Claude Code's login for
 // Claude, the proxy's account otherwise.
@@ -35,10 +36,21 @@ export function noticeHTML(state) {
   ].join('');
 }
 
-// pageHTML is the panel: notices, the accounts, then the load card above the
+// loadLink is the dashboard's load page for one computer, or for all.
+export const loadLink = m => (m ? `/#load/${encodeURIComponent(m.id)}` : '/#load');
+
+// loadSectionHTML is the computers chosen in Settings, as the Mac menu shows
+// them; an older Switcher without every computer's load gives one reading.
+export function loadSectionHTML(reading, now = Date.now() / 1000) {
+  if (!reading) return '';
+  if (Array.isArray(reading.machines)) return fleetMenu.menuHTML(reading, { href: loadLink, now });
+  return loadCard.loadHTML(reading, 'This computer', '/#load');
+}
+
+// pageHTML is the panel: notices, the accounts, then the load above the
 // footer, where the Mac menu has it above Keep awake.
 export function pageHTML(state, now = Date.now() / 1000, reading = null) {
-  return `${noticeHTML(state)}${cards.stateHTML(state, now, viewOf(state))}${loadCard.loadHTML(reading, 'This computer', '/#load')}
+  return `${noticeHTML(state)}${cards.stateHTML(state, now, viewOf(state))}${loadSectionHTML(reading, now)}
     <footer class="foot"><a href="/" target="_blank" rel="noopener">Open dashboard</a></footer>`;
 }
 
@@ -144,18 +156,38 @@ function render() {
 }
 
 // readLoad takes a reading while the panel is in view, every two seconds,
-// and moves the rings to it; a hidden panel asks nothing.
+// and moves the rings to it; a hidden panel asks nothing. It reads every
+// computer's load, or, from an older Switcher, this computer's alone.
 const LOAD_MS = 2000;
+let fleetMissing = false;
 async function readLoad() {
   if (document.visibilityState === 'visible' && app.state) {
     try {
-      const reading = await api('/api/system');
+      let reading;
+      if (!fleetMissing) {
+        try {
+          reading = await api('/api/system/fleet');
+        } catch (error) {
+          if (error.status !== 404) throw error;
+          fleetMissing = true;
+        }
+      }
+      if (fleetMissing) reading = await api('/api/system');
       const same = JSON.stringify(reading) === JSON.stringify(app.load);
-      const shape = reading.available !== app.load?.available || reading.remote !== app.load?.remote ||
-        reading.machine !== app.load?.machine || reading.reason !== app.load?.reason;
+      const previous = app.load;
       app.load = reading;
-      // Redraw only for a new shape: a redraw closes an open picker.
-      if (!same && !app.busy && (shape || !loadCard.update($('view'), reading))) render();
+      let moved = false;
+      if (!same && !app.busy) {
+        if (Array.isArray(reading.machines)) {
+          moved = Array.isArray(previous?.machines) && fleetMenu.shape(previous) === fleetMenu.shape(reading) && fleetMenu.update($('view'), reading);
+        } else {
+          const shape = reading.available !== previous?.available || reading.remote !== previous?.remote ||
+            reading.machine !== previous?.machine || reading.reason !== previous?.reason;
+          moved = !shape && loadCard.update($('view'), reading);
+        }
+        // Redraw only for a new shape: a redraw closes an open picker.
+        if (!moved) render();
+      }
     } catch {
       // An older server has no readings; the card stays away.
     }

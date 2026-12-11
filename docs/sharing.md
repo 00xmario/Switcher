@@ -138,6 +138,14 @@ is at the other end when pairing without a code.
   the host, since that is where the work runs, and opens the Load page with
   what is using the host, by app (program names only). Working without the
   host, it shows this Mac's again.
+- Every computer shares its load: each one paired with the host sends its
+  CPU, memory and GPU reading to the host, so the Load page on any of them
+  shows all of them, and what is using each, by app. Settings → General →
+  **Load in the menu bar** chooses which computers this one's menu bar
+  shows, and how: rings, one row each, or the busiest reading of all. Each
+  computer keeps its own choice. A computer that stops sending (asleep,
+  offline) shows when it was last seen. Every computer needs Switcher 1.52
+  or later for this.
 - The skill for AI agents can be set up on both computers from the client:
   Settings → Command line & tools shows each and **Install on both**, and
   `switcher skill install` on the client installs it on both (`--on here` or
@@ -241,7 +249,8 @@ not take updates from its clients yet: update it on the host once.
   account views and actions, adding or relogining accounts (never importing
   the host's local CLI keychain login or removing accounts), waiting for the
   accounts to change, provider proxies, the hub, Claude inference, updating
-  the host, its load reading, installing or removing its skill for AI agents
+  the host, its load reading, sending its own and reading the other paired
+  computers', installing or removing its skill for AI agents
   (always the host's own release's text) and dropping their own pairing,
   which a client does when it disconnects or switches to another host. The
   client validates any OAuth or device-verification URL the host returns

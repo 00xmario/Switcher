@@ -380,6 +380,139 @@ func loadReasonText(_ load: SystemLoad) -> String {
     }
 }
 
+// FleetMachine mirrors one computer of GET /api/system/fleet: this Mac, the
+// host whose accounts it uses, or another computer paired with that host.
+// Each sends its load to the host, so every menu can show all of them.
+struct FleetMachine: Codable, Equatable {
+    let id: String                  // "self", "host" or a paired computer's id
+    var role: String? = nil         // "host", "device" or none
+    var this: Bool? = nil
+    var machine: String? = nil
+    var platform: String? = nil
+    let available: Bool
+    var reason: String? = nil       // "offline", "waiting", "unreachable", "update", "unsupported"
+    var cpu: Int? = nil
+    var cores: Int? = nil
+    var memory: Int? = nil
+    var memory_used: Double? = nil
+    var memory_total: Double? = nil
+    var gpu: Int? = nil
+    var seen_at: Double? = nil
+    var menu: Bool? = nil           // the menu shows it
+
+    var load: SystemLoad {
+        SystemLoad(available: available, machine: machine, remote: id != "self", platform: platform, reason: reason,
+            cpu: cpu, cores: cores, memory: memory, memory_used: memory_used, memory_total: memory_total, gpu: gpu)
+    }
+}
+
+// LoadFleet mirrors GET /api/system/fleet: every computer, which ones the
+// menu shows (chosen in the dashboard's Settings), and in which layout.
+struct LoadFleet: Codable, Equatable {
+    let machines: [FleetMachine]
+    var layout: String? = nil       // "auto", "rings", "rows" or "peak"
+    var auto: Bool? = nil
+
+    var shown: [FleetMachine] { machines.filter { $0.menu == true } }
+
+    // Automatic draws rings for one computer and rows for more; busiest
+    // of one computer is that computer's rings.
+    var resolvedLayout: String {
+        let count = shown.count
+        switch layout ?? "auto" {
+        case "rings": return "rings"
+        case "rows": return "rows"
+        case "peak": return count > 1 ? "peak" : "rings"
+        default: return count > 1 ? "rows" : "rings"
+        }
+    }
+
+    // What decides the section's views: a new reading of the same shape
+    // only moves the rings and bars.
+    var shape: String {
+        let parts = shown.map { m in
+            "\(m.id)|\(m.machine ?? "")|\(m.available)|\(m.reason ?? "")|\(m.role ?? "")|\(m.gpu != nil)"
+        }
+        return resolvedLayout + "#" + parts.joined(separator: ";")
+    }
+}
+
+func fleetName(_ m: FleetMachine) -> String {
+    if let name = m.machine, !name.isEmpty { return name }
+    if m.id == "self" { return "This Mac" }
+    return m.role == "host" ? "Host" : "Computer"
+}
+
+// fleetTag is the small word after a name: which one is this Mac, and
+// which one is the host.
+func fleetTag(_ m: FleetMachine) -> String? {
+    if m.id == "self" { return m.role == "host" ? "this · host" : "this" }
+    return m.role == "host" ? "host" : nil
+}
+
+// A Linux computer is a server; a Mac a laptop.
+func fleetSymbol(_ m: FleetMachine) -> String {
+    m.platform == "linux" ? "server.rack" : "laptopcomputer"
+}
+
+func agoText(_ seconds: Double) -> String {
+    let s = max(0, seconds)
+    if s < 90 { return "just now" }
+    if s < 3600 { return "\(Int((s / 60).rounded())) min ago" }
+    if s < 86400 { return "\(Int((s / 3600).rounded())) h ago" }
+    return "\(Int((s / 86400).rounded())) d ago"
+}
+
+// fleetOffText says in a few words why a computer has no reading;
+// fleetOffTip says it in full.
+func fleetOffText(_ m: FleetMachine, now: Double = Date().timeIntervalSince1970) -> String {
+    switch m.reason {
+    case "offline":
+        guard let seen = m.seen_at, seen > 0 else { return "Offline" }
+        return "Offline · seen \(agoText(now - seen))"
+    case "waiting": return "Waiting for its first reading"
+    case "unreachable": return "Not answering"
+    case "update": return "Needs a newer Switcher"
+    default: return "No readings here"
+    }
+}
+
+func fleetOffTip(_ m: FleetMachine) -> String {
+    let name = fleetName(m)
+    switch m.reason {
+    case "offline": return "\(name) stopped sending its load: it may be asleep, offline or quit."
+    case "waiting": return "\(name) sends its load once it is on and runs Switcher 1.52 or later."
+    case "unreachable": return "Can't reach \(name) right now."
+    case "update": return "Update \(name) to see every computer's load."
+    default: return "\(name) has no load readings."
+    }
+}
+
+// fleetKinds are the columns for some computers: without a graphics
+// reading among them, the GPU is left out rather than shown empty.
+func fleetKinds(_ machines: [FleetMachine]) -> [(kind: String, title: String)] {
+    let gpu = machines.contains { $0.available && $0.gpu != nil }
+    return loadKinds.filter { $0.kind != "gpu" || gpu }
+}
+
+func fleetValue(_ m: FleetMachine, _ kind: String) -> Int? {
+    guard m.available else { return nil }
+    return m.load.value(kind).map { max(0, min(100, $0)) }
+}
+
+// fleetPeak is the busiest reading of each kind, and the computer it is on.
+func fleetPeak(_ machines: [FleetMachine]) -> [String: (value: Int, machine: FleetMachine)] {
+    var out: [String: (value: Int, machine: FleetMachine)] = [:]
+    for (kind, _) in fleetKinds(machines) {
+        for m in machines {
+            guard let v = fleetValue(m, kind) else { continue }
+            if let best = out[kind], best.value >= v { continue }
+            out[kind] = (v, m)
+        }
+    }
+    return out
+}
+
 // Keep-awake chips: label and minutes, 0 meaning until turned off.
 let awakePresets: [(label: String, minutes: Int)] = [
     ("15m", 15), ("30m", 30), ("1h", 60), ("2h", 120), ("4h", 240), ("8h", 480), ("∞", 0),
@@ -1235,6 +1368,66 @@ final class LoadGaugeView: NSView {
     }
 }
 
+// FleetCellView is one reading in the menu's rows: the share, right
+// aligned, over a thin bar in the load's colour.
+final class FleetCellView: NSView {
+    static let width: CGFloat = 46
+    static let height: CGFloat = 24
+    let kind: String
+    private let valueField: NSTextField
+    private let track = CALayer()
+    private let fill = CALayer()
+    private(set) var value: Int?
+    var valueText: String { valueField.stringValue }
+    var fillFraction: CGFloat { FleetCellView.width > 0 ? fill.frame.width / FleetCellView.width : 0 }
+
+    init(kind: String) {
+        self.kind = kind
+        valueField = label("", font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold), color: inkColor)
+        super.init(frame: NSRect(x: 0, y: 0, width: FleetCellView.width, height: FleetCellView.height))
+        wantsLayer = true
+        valueField.alignment = .right
+        valueField.frame = NSRect(x: 0, y: 8, width: FleetCellView.width, height: 16)
+        addSubview(valueField)
+        track.frame = CGRect(x: 0, y: 1, width: FleetCellView.width, height: 4)
+        track.cornerRadius = 2
+        track.backgroundColor = dimColor.withAlphaComponent(0.22).cgColor
+        layer?.addSublayer(track)
+        fill.frame = CGRect(x: 0, y: 1, width: 0, height: 4)
+        fill.cornerRadius = 2
+        layer?.addSublayer(fill)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.levelIndicator)
+    }
+
+    required init?(coder: NSCoder) { fatalError("unused") }
+
+    func show(_ reading: Int?, animated: Bool) {
+        let v = reading.map { max(0, min(100, $0)) }
+        let width = FleetCellView.width * CGFloat(v ?? 0) / 100
+        let color = (v.map(loadLevelColor) ?? dimColor.withAlphaComponent(0.4)).cgColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        CATransaction.setAnimationDuration(0.6)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1))
+        fill.frame = CGRect(x: 0, y: 1, width: v == nil ? 0 : max(v! > 0 ? 2 : 0, width), height: 4)
+        fill.backgroundColor = color
+        CATransaction.commit()
+        value = v
+        let text = NSMutableAttributedString(string: v.map(String.init) ?? "–", attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold), .foregroundColor: inkColor])
+        if v != nil {
+            text.append(NSAttributedString(string: "%", attributes: [
+                .font: NSFont.systemFont(ofSize: 9, weight: .medium), .foregroundColor: dimColor]))
+        }
+        let right = NSMutableParagraphStyle()
+        right.alignment = .right
+        text.addAttribute(.paragraphStyle, value: right, range: NSRange(location: 0, length: text.length))
+        valueField.attributedStringValue = text
+        setAccessibilityValue(v.map { "\($0)%" } ?? "No reading")
+    }
+}
+
 // LimitButton opens an account's usage limit choices. It sits on the
 // account's title line: shown while the row is hovered, and always while a
 // limit is set, tinted by what the limit does.
@@ -1694,6 +1887,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var loadTimer: Timer?
     private var loadRequest = 0
     private(set) var loadInFlight = false                // a reading is on its way; ticks wait for it
+    private(set) var systemFleet: LoadFleet?            // every computer's load, and which the menu shows
+    private var fleetMissingUntil: Date?                // an older server without it: asked again after this
+    private(set) var fleetGauges: [String: LoadGaugeView] = [:]   // by "id|kind", or "peak|kind"
+    private(set) var fleetCells: [String: FleetCellView] = [:]    // the rows' readings, by "id|kind"
+    private var fleetNotes: [String: NSTextField] = [:]          // why a computer has no reading, by id
+    private var fleetHovers: [HoverCard] = []
+    private var fleetShape: String?
     private(set) var limitEditingID: String?            // the account whose limit choices are open
     private var limitSaving = false
     private var awakeChoice: String?        // the chip that started the running session
@@ -1886,7 +2086,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             providerItems[providerID]?.view = centered(card)
             providerHovers[providerID] = card as? HoverCard
         }
-        hoverCards = Array(providerHovers.values) + [loadHover].compactMap { $0 }
+        hoverCards = Array(providerHovers.values) + [loadHover].compactMap { $0 } + fleetHovers
         // Discard references to labels in replaced provider cards.
         countdownLabels.removeAll { label, _ in
             !providerHovers.values.contains { label.isDescendant(of: $0) }
@@ -2017,18 +2217,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     // a reading is on its way waits for it, so a slow answer, such as a host
     // that does not reply, still arrives and is shown. An older server has
     // no readings (404) and shows no card.
+    //
+    // It reads every computer's load, the ones chosen in Settings drawn in
+    // their layout; a server without that (404) gives this Mac's or the
+    // host's alone, and is asked again after a while.
     func fetchLoadAsync() {
         guard !quitting, !loadInFlight else { return }
         loadInFlight = true
         loadRequest += 1
         let serial = loadRequest
-        performRequest(makeRequest(path: "api/system", timeout: 8)) { [weak self] data, response, _ in
+        let fleet = fleetMissingUntil.map { Date() >= $0 } ?? true
+        performRequest(makeRequest(path: fleet ? "api/system/fleet" : "api/system", timeout: 8)) { [weak self] data, response, _ in
             guard let self = self else { return }
             if serial == self.loadRequest { self.loadInFlight = false }
             guard !self.quitting, serial == self.loadRequest else { return }
             let status = (response as? HTTPURLResponse)?.statusCode
-            if status == 404, self.systemLoad != nil {
+            if fleet {
+                if status == 404 {
+                    self.fleetMissingUntil = Date().addingTimeInterval(600)
+                    if self.systemFleet != nil {
+                        self.systemFleet = nil
+                        self.rebuildMenu()
+                    }
+                    self.fetchLoadAsync()
+                    return
+                }
+                guard status == 200, let data = data,
+                      let answer = try? JSONDecoder().decode(LoadFleet.self, from: data) else { return }
+                self.fleetMissingUntil = nil
+                self.applyFleet(answer)
+                return
+            }
+            if status == 404, self.systemLoad != nil || self.systemFleet != nil {
                 self.systemLoad = nil
+                self.systemFleet = nil
                 self.rebuildMenu()
                 return
             }
@@ -2043,6 +2265,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     func applyLoad(_ load: SystemLoad) {
         let previous = systemLoad
         systemLoad = load
+        if systemFleet != nil {
+            systemFleet = nil
+            if cachedState != nil { rebuildMenu() }
+            return
+        }
         guard previous != load, cachedState != nil else { return }
         if load.shape == loadShape, !load.available || !loadGauges.isEmpty {
             for (kind, gauge) in loadGauges {
@@ -2383,7 +2610,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
         loadGauges = [:]
         loadShape = nil
-        if state != nil, let load = systemLoad {
+        fleetGauges = [:]
+        fleetCells = [:]
+        fleetNotes = [:]
+        fleetHovers = []
+        fleetShape = nil
+        if state != nil, let fleet = systemFleet {
+            let items = fleetItems(fleet, contentWidth: contentWidth)
+            if !items.isEmpty {
+                menu.addItem(menuItemWithView(spacerView(height: 12)))
+                for item in items { menu.addItem(item) }
+            }
+            fleetShape = fleet.shape
+        } else if state != nil, let load = systemLoad {
             menu.addItem(menuItemWithView(spacerView(height: 12)))
             menu.addItem(menuItemWithView(loadHead(load)))
             menu.addItem(menuItemWithView(centered(loadCard(load, contentWidth: contentWidth))))
@@ -2858,6 +3097,297 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         return card
     }
 
+    // MARK: every computer's load
+
+    // fleetItems draws the computers chosen in Settings in their layout:
+    // rings for each, one row each, or the busiest reading of all of them.
+    func fleetItems(_ fleet: LoadFleet, contentWidth: CGFloat) -> [NSMenuItem] {
+        let machines = fleet.shown
+        guard !machines.isEmpty else { return [] }
+        var items: [NSMenuItem] = []
+        switch fleet.resolvedLayout {
+        case "rows":
+            let live = machines.contains { $0.available }
+            items.append(menuItemWithView(fleetHead(symbol: "display.2", title: "Computers", tag: nil,
+                note: "\(machines.count)", live: live, chevron: false,
+                tip: "How busy your computers are; choose them in the dashboard's Settings")))
+            items.append(menuItemWithView(centered(fleetRowsCard(machines, contentWidth: contentWidth))))
+        case "peak":
+            let reporting = machines.filter { $0.available }.count
+            let note = reporting == machines.count ? "\(machines.count) computers" : "\(reporting) of \(machines.count) reporting"
+            items.append(menuItemWithView(fleetHead(symbol: "flame", title: "Busiest", tag: nil, note: note,
+                live: reporting > 0, chevron: reporting > 0,
+                tip: "The highest reading of each, across \(machines.map(fleetName).joined(separator: ", "))")))
+            items.append(menuItemWithView(centered(fleetPeakCard(machines, contentWidth: contentWidth))))
+        default:
+            for (index, m) in machines.enumerated() {
+                if index > 0 { items.append(menuItemWithView(spacerView(height: 4))) }
+                let tip = m.id == "self" ? "How busy this Mac is"
+                    : m.role == "host" ? "How busy \(fleetName(m)) is: the computer whose accounts this one uses"
+                    : "How busy \(fleetName(m)) is"
+                items.append(menuItemWithView(fleetHead(symbol: fleetSymbol(m), title: fleetName(m), tag: fleetTag(m),
+                    note: nil, live: m.available, chevron: m.available, tip: tip)))
+                items.append(menuItemWithView(centered(fleetRingsCard(m, contentWidth: contentWidth))))
+            }
+        }
+        return items
+    }
+
+    // fleetHead is a section head: an icon, a name with its tag, a note on
+    // the right, and a live dot that breathes while readings come in.
+    func fleetHead(symbol: String, title: String, tag: String?, note: String?, live: Bool, chevron: Bool, tip: String) -> NSView {
+        let head = NSView(frame: NSRect(x: 0, y: 0, width: menuWidth, height: 30))
+        let icon = NSImageView(frame: NSRect(x: edgeInset, y: 5, width: 22, height: 20))
+        icon.image = (NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            ?? NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil))?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .medium))
+        icon.contentTintColor = inkColor
+        head.addSubview(icon)
+        let dot = NSView(frame: NSRect(x: menuWidth - edgeInset - 7, y: 11.5, width: 7, height: 7))
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = 3.5
+        dot.layer?.backgroundColor = (live ? accentColor : dimColor.withAlphaComponent(0.5)).cgColor
+        #if !SWITCHER_LAYOUT_TEST
+        if live && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let breathe = CABasicAnimation(keyPath: "opacity")
+            breathe.fromValue = 1
+            breathe.toValue = 0.3
+            breathe.duration = 1
+            breathe.autoreverses = true
+            breathe.repeatCount = .infinity
+            dot.layer?.add(breathe, forKey: "breathe")
+        }
+        #endif
+        head.addSubview(dot)
+        var right = dot.frame.minX - 6
+        if chevron {
+            let mark = NSImageView(frame: NSRect(x: right - 9, y: 8, width: 9, height: 14))
+            mark.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold))
+            mark.contentTintColor = dimColor
+            head.addSubview(mark)
+            right = mark.frame.minX - 4
+        }
+        let noteFont = NSFont.systemFont(ofSize: 11)
+        var noteWidth: CGFloat = 0
+        if let note = note, !note.isEmpty {
+            noteWidth = min(ceil(textWidth(note, font: noteFont)) + 2, 140)
+            let field = label(note, font: noteFont, color: dimColor)
+            field.alignment = .right
+            field.frame = NSRect(x: right - noteWidth, y: 7, width: noteWidth, height: 15)
+            head.addSubview(field)
+            right -= noteWidth + 8
+        }
+        // The name takes what is left; the tag sits after it, and the name
+        // gives way first so the two never overlap.
+        let nameX = edgeInset + 22 + 9
+        let nameFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        let tagFont = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        let tagWidth = tag.map { ceil(textWidth($0, font: tagFont)) + 12 } ?? 0
+        let room = right - nameX - (tag == nil ? 0 : tagWidth + 6)
+        let nameWidth = max(20, min(ceil(textWidth(title, font: nameFont)) + 1, room))
+        let name = label(title, font: nameFont, color: inkColor)
+        name.frame = NSRect(x: nameX, y: 7, width: nameWidth, height: 16)
+        head.addSubview(name)
+        if let tag = tag {
+            let pill = NSView(frame: NSRect(x: name.frame.maxX + 6, y: 7.5, width: tagWidth, height: 15))
+            pill.wantsLayer = true
+            pill.layer?.cornerRadius = 7.5
+            pill.layer?.backgroundColor = dimColor.withAlphaComponent(0.16).cgColor
+            let text = label(tag, font: tagFont, color: dimColor)
+            text.alignment = .center
+            text.frame = NSRect(x: 0, y: 1, width: tagWidth, height: 13)
+            pill.addSubview(text)
+            head.addSubview(pill)
+        }
+        head.toolTip = tip
+        return head
+    }
+
+    // fleetLink lies over a card or a row and opens the load page.
+    func fleetLink(frame: NSRect, id: String?, name: String) -> ClickableRow {
+        let link = ClickableRow(frame: frame)
+        let what = id == nil ? "See every computer's load" : "See what is using \(name)"
+        link.toolTip = what
+        link.setAccessibilityElement(true)
+        link.setAccessibilityRole(.button)
+        link.setAccessibilityLabel(what)
+        link.onClicked = { [weak self] in self?.openLoadPage(id) }
+        return link
+    }
+
+    func fleetOffCard(_ m: FleetMachine, contentWidth: CGFloat) -> NSView {
+        let card = cardView(width: contentWidth, height: 40)
+        let note = label(fleetOffText(m), font: NSFont.systemFont(ofSize: 12), color: dimColor)
+        note.frame = NSRect(x: cardInset, y: 12, width: contentWidth - 2 * cardInset, height: 16)
+        note.toolTip = fleetOffTip(m)
+        card.addSubview(note)
+        fleetNotes[m.id] = note
+        return card
+    }
+
+    // A computer's rings: two without a graphics reading, not an empty
+    // third. The card opens its load page.
+    func fleetRingsCard(_ m: FleetMachine, contentWidth: CGFloat) -> NSView {
+        guard m.available else { return fleetOffCard(m, contentWidth: contentWidth) }
+        let kinds = fleetKinds([m])
+        let pad: CGFloat = 6
+        let card = cardView(width: contentWidth, height: LoadGaugeView.height + 14 + 10)
+        let column = floor((contentWidth - 2 * pad) / CGFloat(kinds.count))
+        for (index, spec) in kinds.enumerated() {
+            let gauge = LoadGaugeView(kind: spec.kind, title: spec.title, width: column)
+            gauge.frame.origin = NSPoint(x: pad + CGFloat(index) * column, y: 10)
+            gauge.show(fleetValue(m, spec.kind), detail: loadDetail(spec.kind, m.load), animated: false)
+            card.addSubview(gauge)
+            fleetGauges["\(m.id)|\(spec.kind)"] = gauge
+        }
+        let link = fleetLink(frame: card.bounds, id: m.id, name: fleetName(m))
+        link.layer?.cornerRadius = 10
+        card.addSubview(link)
+        if let hover = card as? HoverCard { fleetHovers.append(hover); hoverCards.append(hover) }
+        return card
+    }
+
+    // The busiest reading of each kind across the computers, and where.
+    func fleetPeakCard(_ machines: [FleetMachine], contentWidth: CGFloat) -> NSView {
+        let top = fleetPeak(machines)
+        guard !top.isEmpty else {
+            return fleetOffCard(machines.first ?? FleetMachine(id: "none", available: false), contentWidth: contentWidth)
+        }
+        let kinds = fleetKinds(machines)
+        let pad: CGFloat = 6
+        let card = cardView(width: contentWidth, height: LoadGaugeView.height + 14 + 10)
+        let column = floor((contentWidth - 2 * pad) / CGFloat(kinds.count))
+        for (index, spec) in kinds.enumerated() {
+            let gauge = LoadGaugeView(kind: spec.kind, title: spec.title, width: column)
+            gauge.frame.origin = NSPoint(x: pad + CGFloat(index) * column, y: 10)
+            let best = top[spec.kind]
+            gauge.show(best?.value, detail: best.map { "on \(fleetName($0.machine))" } ?? "", animated: false)
+            card.addSubview(gauge)
+            fleetGauges["peak|\(spec.kind)"] = gauge
+        }
+        let link = fleetLink(frame: card.bounds, id: nil, name: "")
+        link.layer?.cornerRadius = 10
+        card.addSubview(link)
+        if let hover = card as? HoverCard { fleetHovers.append(hover); hoverCards.append(hover) }
+        return card
+    }
+
+    // One row per computer: its name, then a value and a bar for each
+    // kind under the column heads. A name too long is cut short, never
+    // drawn over the values.
+    func fleetRowsCard(_ machines: [FleetMachine], contentWidth: CGFloat) -> NSView {
+        let kinds = fleetKinds(machines)
+        let pad: CGFloat = 12, gap: CGFloat = 9, headHeight: CGFloat = 20, rowHeight: CGFloat = 34, inset: CGFloat = 4
+        let cell = FleetCellView.width
+        let height = inset + headHeight + CGFloat(machines.count) * rowHeight + inset
+        let card = cardView(width: contentWidth, height: height)
+        func cellX(_ index: Int) -> CGFloat {
+            contentWidth - pad - CGFloat(kinds.count - index) * cell - CGFloat(kinds.count - 1 - index) * gap
+        }
+        let headFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+        for (index, spec) in kinds.enumerated() {
+            let title = label(spec.title.uppercased(), font: headFont, color: dimColor)
+            title.alignment = .right
+            title.frame = NSRect(x: cellX(index) - 8, y: height - inset - headHeight + 3, width: cell + 8, height: 13)
+            card.addSubview(title)
+        }
+        let nameX = pad + 16 + 7
+        let nameRoom = cellX(0) - gap - nameX
+        for (index, m) in machines.enumerated() {
+            let y = height - inset - headHeight - CGFloat(index + 1) * rowHeight
+            if index > 0 {
+                let divider = NSView(frame: NSRect(x: pad, y: y + rowHeight, width: contentWidth - 2 * pad, height: 1))
+                divider.wantsLayer = true
+                divider.layer?.backgroundColor = cardBorderColor.cgColor
+                card.addSubview(divider)
+            }
+            let row: NSView
+            if m.available {
+                let link = fleetLink(frame: NSRect(x: inset, y: y, width: contentWidth - 2 * inset, height: rowHeight),
+                    id: m.id, name: fleetName(m))
+                row = link
+            } else {
+                row = NSView(frame: NSRect(x: inset, y: y, width: contentWidth - 2 * inset, height: rowHeight))
+                row.toolTip = fleetOffTip(m)
+            }
+            card.addSubview(row)
+            let icon = NSImageView(frame: NSRect(x: pad - inset, y: (rowHeight - 16) / 2, width: 16, height: 16))
+            icon.image = NSImage(systemSymbolName: fleetSymbol(m), accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .medium))
+            icon.contentTintColor = m.id == "self" ? accentColor : dimColor
+            row.addSubview(icon)
+            let nameFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+            let name = label(fleetName(m), font: nameFont, color: m.available ? inkColor : dimColor)
+            if m.available {
+                name.frame = NSRect(x: nameX - inset, y: (rowHeight - 16) / 2, width: nameRoom, height: 16)
+                name.toolTip = fleetTag(m).map { "\(fleetName(m)) (\($0))" } ?? fleetName(m)
+                row.addSubview(name)
+                for (kindIndex, spec) in kinds.enumerated() {
+                    let view = FleetCellView(kind: spec.kind)
+                    view.frame.origin = NSPoint(x: cellX(kindIndex) - inset, y: (rowHeight - FleetCellView.height) / 2)
+                    view.show(fleetValue(m, spec.kind), animated: false)
+                    view.setAccessibilityLabel("\(fleetName(m)) \(spec.title)")
+                    row.addSubview(view)
+                    fleetCells["\(m.id)|\(spec.kind)"] = view
+                }
+            } else {
+                // The note takes the room it needs from the right; the name
+                // gets the rest.
+                let noteFont = NSFont.systemFont(ofSize: 12)
+                let text = fleetOffText(m)
+                let full = contentWidth - pad - nameX
+                let noteWidth = min(ceil(textWidth(text, font: noteFont)) + 2, full * 0.62)
+                let nameWidth = max(20, min(ceil(textWidth(fleetName(m), font: nameFont)) + 1, full - noteWidth - 8))
+                name.frame = NSRect(x: nameX - inset, y: (rowHeight - 16) / 2, width: nameWidth, height: 16)
+                row.addSubview(name)
+                let note = label(text, font: noteFont, color: dimColor)
+                note.alignment = .right
+                note.frame = NSRect(x: contentWidth - pad - noteWidth - inset, y: (rowHeight - 15) / 2, width: noteWidth, height: 15)
+                row.addSubview(note)
+                fleetNotes[m.id] = note
+            }
+        }
+        if let hover = card as? HoverCard { fleetHovers.append(hover); hoverCards.append(hover) }
+        return card
+    }
+
+    // applyFleet moves the rings and bars to a new reading, and draws the
+    // section anew only when it changes shape: other computers chosen,
+    // another layout, a reading gone or back.
+    func applyFleet(_ fleet: LoadFleet) {
+        let previous = systemFleet
+        systemFleet = fleet
+        let hadLoad = systemLoad != nil
+        systemLoad = nil
+        guard previous != fleet || hadLoad, cachedState != nil else { return }
+        guard !hadLoad, fleet.shape == fleetShape else {
+            rebuildMenu()
+            return
+        }
+        let now = Date().timeIntervalSince1970
+        let machines = fleet.shown
+        let top = fleetPeak(machines)
+        for (key, gauge) in fleetGauges {
+            let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            if parts[0] == "peak" {
+                let best = top[parts[1]]
+                gauge.show(best?.value, detail: best.map { "on \(fleetName($0.machine))" } ?? "", animated: true)
+            } else if let m = machines.first(where: { $0.id == parts[0] }) {
+                gauge.show(fleetValue(m, parts[1]), detail: loadDetail(parts[1], m.load), animated: true)
+            }
+        }
+        for (key, view) in fleetCells {
+            let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let m = machines.first(where: { $0.id == parts[0] }) else { continue }
+            view.show(fleetValue(m, parts[1]), animated: true)
+        }
+        for (id, note) in fleetNotes {
+            if let m = machines.first(where: { $0.id == id }) { note.stringValue = fleetOffText(m, now: now) }
+        }
+    }
+
     // Start at login and, while they are on, reset alerts: one card with a
     // compact row each. The alerts row says in a few words what macOS
     // allows; the full sentence is its tooltip. Using the paired host and
@@ -3292,14 +3822,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         #endif
     }
 
-    // openLoadPage opens the dashboard's load page: what is using this Mac,
-    // or the host whose accounts it uses.
+    // openLoadPage opens the dashboard's load page: every computer, with
+    // what is using the one given (this Mac, the host, or another).
     var openedLoadPage = 0
-    func openLoadPage() {
+    private(set) var openedLoadID: String?
+    func openLoadPage(_ id: String? = nil) {
         openedLoadPage += 1
+        openedLoadID = id
         menu.cancelTracking()
         #if !SWITCHER_LAYOUT_TEST
-        if let url = URL(string: hubURL.absoluteString + "/#load") { NSWorkspace.shared.open(url) }
+        let safe = id.flatMap { $0.allSatisfy { $0.isLetter || $0.isNumber } ? $0 : nil }
+        if let url = URL(string: hubURL.absoluteString + "/#load" + (safe.map { "/" + $0 } ?? "")) { NSWorkspace.shared.open(url) }
         #endif
     }
 

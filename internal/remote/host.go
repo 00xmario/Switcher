@@ -381,6 +381,18 @@ func (h *Host) Paired(id string) bool {
 	return slices.ContainsFunc(h.state.Devices, func(d device) bool { return d.ID == id })
 }
 
+// Devices lists the paired devices by id and name, without the addresses
+// Status looks up.
+func (h *Host) Devices() []DeviceView {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]DeviceView, 0, len(h.state.Devices))
+	for _, d := range h.state.Devices {
+		out = append(out, DeviceView{ID: d.ID, Name: plainText(d.Name), CreatedAt: d.CreatedAt, LastSeen: d.LastSeen, Tailscale: plainText(d.TailscaleName)})
+	}
+	return out
+}
+
 // Revoke removes a paired device; its token stops working immediately.
 func (h *Host) Revoke(id string) error {
 	h.mu.Lock()
@@ -433,6 +445,10 @@ var remotePaths = []string{"/remote/", "/api/accounts/", "/api/usage/refresh", "
 // remove: the skill's text is the host's own release's, so all a paired Mac
 // chooses is whether it is there.
 //
+// And every computer's load: a paired computer sends its own reading, with
+// its apps by name while someone looks at them, and reads everyone's, so
+// each computer's menu can show them all.
+//
 // And usage, added up across the computers: a paired computer sends its own
 // ledger (only its own, see usage.DeviceStore) and reads everyone's, so
 // every computer shows the same combined usage; and the accounts' quota
@@ -443,7 +459,7 @@ var remotePaths = []string{"/remote/", "/api/accounts/", "/api/usage/refresh", "
 // add or relogin accounts kept on this host (never importing this host's own
 // local CLI keychain login).
 var remoteExactPaths = []string{"/api/state", "/api/state/changes", "/api/update", "/api/update/check", "/api/system",
-	"/api/system/apps", "/api/agent-skill", "/api/tokens/device", "/api/tokens/ledgers", "/api/insights/limits", "/api/insights/codex-days",
+	"/api/system/apps", "/api/system/fleet", "/api/system/fleet/apps", "/api/system/device", "/api/agent-skill", "/api/tokens/device", "/api/tokens/ledgers", "/api/insights/limits", "/api/insights/codex-days",
 	"/api/login", "/api/accounts",
 	"/api/antigravity/local", "/api/antigravity/local/enable", "/api/antigravity/local/disable", "/api/antigravity/local/dismiss", "/api/antigravity/local/mode", "/api/antigravity/local/sync"}
 

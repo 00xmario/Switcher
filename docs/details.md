@@ -153,8 +153,28 @@ required; OpenCode Go uses its own API key.
   `/proc/stat`, `/proc/meminfo`, the drm `gpu_busy_percent` counter (AMD) or
   `nvidia-smi`. Graphics without a reading (most Intel on Linux) say so. The
   Linux panel shows the same card; `switcher load` prints it.
+- **Every computer's load**: each computer paired with a host sends its own
+  reading to the host every ten seconds, every two while someone is looking
+  at the load, and its apps by name only while someone looks at its Load
+  page. The host keeps the last reading of each in memory only, and
+  forgets a computer when it is unpaired. `GET /api/system/fleet` answers
+  every computer on any of them: this one (`self`), the host (`host`) and
+  the other paired computers by id, each with its reading, or why it has
+  none (`offline` with when it was last seen, `waiting` for its first,
+  `unreachable`). The menu bar and the Linux panel show the computers chosen
+  in Settings → General → **Load in the menu bar**, which keeps its choice
+  on each computer (`menu_load` in `/api/settings`). With no choice the menu
+  shows the computer doing the work, as before. Four layouts: **Automatic**
+  (rings for one computer, rows for more), **Rings** (a set for each),
+  **Rows** (one line each: name, then CPU, memory and GPU as values over thin
+  bars) and **Busiest** (one set of rings with the highest reading of each
+  and the computer it is on). A computer without a graphics reading shows
+  two rings, not an empty third; rows keep the GPU column while any computer
+  has one.
 - **Load page**: clicking the load card (menu bar or Linux panel) opens the
-  dashboard's **Load** tab (`/#load`): the three readings with their last
+  dashboard's **Load** tab (`/#load`, or `/#load/<id>` for one computer): a
+  tile for every computer with its readings and how its processor moved,
+  then, for the one picked, the three readings with their last
   two minutes, and what is using the computer, by app, sorted by processor,
   memory or graphics. Processes are grouped by the program they run (on
   macOS, by the app bundle, so helpers count with their app), named after
@@ -166,9 +186,12 @@ required; OpenCode Go uses its own API key.
   memory in the fdinfo of `/dev/dri` files (amdgpu, i915, xe and others that
   report it); macOS lists processes with `ps` (the kernel's program name,
   and the path only when it is the program's own) and has no per-app
-  graphics reading. The page reads `GET /api/system/apps` every two seconds while it
-  is open and nothing otherwise; a client shows its host's, kept to short
-  plain names and numbers in range. `switcher load --apps` prints it.
+  graphics reading. The page reads `GET /api/system/fleet` and
+  `GET /api/system/fleet/apps?id=` every two seconds while it is open and
+  nothing otherwise (an older Switcher, `GET /api/system/apps`); another
+  computer's apps come through the host, kept to short plain names and
+  numbers in range, a few seconds after the page asks. `switcher load
+  --apps` prints this computer's or the host's.
 - **Skill for AI agents**: `~/.agents/skills/switcher/SKILL.md` tells coding
   agents what Switcher is and how to drive it with the `switcher` command;
   Claude Code finds it through a relative link in `~/.claude/skills` (or

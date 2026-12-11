@@ -104,6 +104,7 @@ var assets = map[string]string{
 	"/phone-views.js":   "phone-views.js",
 	"/load-card.js":     "load-card.js",
 	"/load-page.js":     "load-page.js",
+	"/fleet.js":         "fleet.js",
 	"/brand.js":         "brand.js",
 	"/favicon.png":      "favicon.png",
 	// Inter, the face the page is set in.
