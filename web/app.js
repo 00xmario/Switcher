@@ -673,8 +673,8 @@ function windowHTML(win, providerID, limit = 0, label = win.label) {
   if (win.uncapped) {
     return `
     <div class="qrow is-money is-uncapped" data-quota-window="${escapeHTML(win.label)}" style="--provider-color:${color}">
-      <div class="win-label">${escapeHTML(label)}<small class="win-money">${escapeHTML(moneyText(win.spent || 0, win.currency))} spent</small></div>
-      <div class="win-pct"><strong class="win-infinity" aria-hidden="true">∞</strong><span>no limit</span></div>
+      <div class="win-label">${escapeHTML(label)}<small class="win-money"><span class="win-infinity" aria-hidden="true">∞</span> No limit</small></div>
+      <div class="win-pct"><strong>${escapeHTML(moneyText(win.spent || 0, win.currency))}</strong><span>spent</span></div>
       <div class="win-bar"><div class="bar" role="img" aria-label="${escapeHTML(label)}: no spending limit"><div class="fill is-infinite"></div></div></div>
       ${reset}
     </div>`;
@@ -729,9 +729,17 @@ function labelWidth(labels, amounts = []) {
   return `${Math.min(180, Math.max(96, Math.ceil(longest)))}px`;
 }
 
+// valueWidth sizes the percent column: 112px, or wide enough for a
+// no-limit seat's spend ("$12.50 spent") in the big figure's size, so the
+// amount never runs into its word.
+function valueWidth(windows) {
+  const longest = Math.max(0, ...windows.filter(w => w.uncapped).map(w => moneyText(w.spent || 0, w.currency).length));
+  return `${longest ? Math.max(112, Math.ceil(longest * 16 + 48)) : 112}px`;
+}
+
 // moneyLine is a money window's "$0.22 of $300", or '' for other windows.
 function moneyLine(win) {
-  if (win.uncapped) return `${moneyText(win.spent || 0, win.currency)} spent`;
+  if (win.uncapped) return '∞ No limit';
   return win.limit > 0 ? `${moneyText(win.spent || 0, win.currency)} of ${moneyText(win.limit, win.currency)}` : '';
 }
 
@@ -741,7 +749,7 @@ function windowsHTML(account) {
   const windows = account.usage.windows;
   const others = windows.filter(w => String(w.label).startsWith(OTHER_MODELS_PREFIX));
   if (account.provider !== 'antigravity' || !others.length) {
-    return `<div class="windows" style="--label-w:${labelWidth(windows.map(w => w.label), windows.map(moneyLine))}">${windows.map(w => windowHTML(w, account.provider, account.usage_limit)).join('')}</div>`;
+    return `<div class="windows" style="--label-w:${labelWidth(windows.map(w => w.label), windows.map(moneyLine))};--pct-w:${valueWidth(windows)}">${windows.map(w => windowHTML(w, account.provider, account.usage_limit)).join('')}</div>`;
   }
   const rowName = label => {
     const bare = String(label).replace(OTHER_MODELS_PREFIX, '');

@@ -71,16 +71,40 @@ export function limitOf(a) {
   return Number.isInteger(limit) && limit > 0 && limit <= 95 ? limit : 0;
 }
 
+// moneyShort writes an amount short: $12.50, $8,412 (no cents from $100 on).
+// exact keeps the cents. '' for no amount.
+export function moneyShort(amount, currency = 'USD', exact = false) {
+  const n = Number(amount);
+  if (amount == null || !Number.isFinite(n)) return '';
+  const fraction = Math.abs(n - Math.round(n)) >= 0.005;
+  const cents = exact ? fraction : n < 100 && fraction;
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: /^[A-Z]{3}$/.test(currency || '') ? currency : 'USD',
+      minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 }).format(n);
+  } catch {
+    return `$${n.toFixed(cents ? 2 : 0)}`;
+  }
+}
+
 export function windowHTML(w, now = Date.now() / 1000, rawLimit = 0) {
   const limit = limitOf({ usage_limit: rawLimit });
   const used = Math.min(100, Math.max(0, Number(w.used_percent) || 0));
   const left = Math.round(100 - used);
   const resets = w.resets_at > now ? duration(w.resets_at - now) : '';
-  const low = left <= LOW ? ' is-low' : '';
-  return `<span class="line${low}">
+  const low = left <= LOW && !w.uncapped ? ' is-low' : '';
+  // Money windows (a Claude Enterprise seat): what was spent this month is
+  // what matters, so it is on the line; with no limit set the bar is full,
+  // flowing, and ∞ stands for the percent.
+  const spent = moneyShort(w.spent, w.currency);
+  const value = w.uncapped
+    ? `<span class="line-infinity" aria-hidden="true">∞</span> ${spent || '$0'} spent`
+    : `${left}% left${spent && w.limit > 0 ? ` · ${spent}` : ''}`;
+  const title = w.uncapped ? `${spent || '$0'} spent this month, no limit`
+    : w.limit > 0 ? `${moneyShort(w.spent || 0, w.currency, true)} of ${moneyShort(w.limit, w.currency, true)} this month` : '';
+  return `<span class="line${low}${w.uncapped ? ' is-uncapped' : ''}"${title ? ` title="${esc(title)}"` : ''}>
       <span class="line-label">${esc(w.label)}:</span>
-      <span class="bar" aria-hidden="true"><i style="width:${left}%"></i>${limit > 0 && LIMIT_WINDOWS.includes(w.label) ? `<b class="limit-tick" style="left:${Math.min(95, limit)}%"></b>` : ''}</span>
-      <span class="line-value">${left}% left</span>
+      <span class="bar" aria-hidden="true"><i${w.uncapped ? ' class="is-infinite"' : ''} style="width:${w.uncapped ? 100 : left}%"></i>${limit > 0 && LIMIT_WINDOWS.includes(w.label) && !w.uncapped ? `<b class="limit-tick" style="left:${Math.min(95, limit)}%"></b>` : ''}</span>
+      <span class="line-value">${value}</span>
       <span class="line-reset">${resets ? `<span aria-hidden="true">↻ </span><span class="sr">, resets in </span>${resets}` : ''}</span>
     </span>`;
 }

@@ -423,3 +423,9 @@ button.row-main:active .use { background: var(--surface-2); }
 .is-inactive .logo { width: 18px; height: 18px; opacity: .7; filter: grayscale(.5); }
 .is-inactive .logo svg { width: 18px; height: 18px; }
 .is-inactive .button { flex: none; min-height: 34px; padding: 0 12px; font-size: 13.5px; }
+
+/* No spending limit: a full bar that keeps flowing. */
+.bar i.is-infinite { background-image: linear-gradient(100deg, transparent 0 30%, color-mix(in srgb, #fff 45%, transparent) 50%, transparent 70% 100%); background-size: 300% 100%; animation: line-infinite 3.2s linear infinite; }
+@keyframes line-infinite { from { background-position: 150% 0; } to { background-position: -150% 0; } }
+@media (prefers-reduced-motion: reduce) { .bar i.is-infinite { animation: none; } }
+.line-infinity { font-size: 1.25em; line-height: 0; vertical-align: -0.06em; }

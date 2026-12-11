@@ -3118,3 +3118,12 @@ button.ins-share svg { width: 16px; height: 16px; }
 }
 @keyframes win-infinite { from { background-position: 130% 0, 0 0; } to { background-position: -130% 0, 64px 0; } }
 @media (prefers-reduced-motion: reduce) { .qrow.is-uncapped .fill.is-infinite { animation: none; } }
+
+/* No limit: the month's spend is the headline; ∞ sits with the name. */
+.qrow.is-uncapped .win-pct strong { font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -.03em; }
+.qrow .win-money .win-infinity { font-size: 15px; font-weight: 600; line-height: 0; vertical-align: -1px; color: var(--text); }
+
+@media (min-width: 521px) {
+  .qrow, .quota-grid .qrow { grid-template-columns: var(--label-w, 96px) var(--pct-w, 112px) minmax(0, 1fr) 100px; }
+}
+.qrow .win-pct { white-space: nowrap; }

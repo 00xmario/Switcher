@@ -74,6 +74,43 @@ struct UsageWindow: Codable, Equatable {
     let label: String
     let used_percent: Int
     let resets_at: Double?
+    // A window in money (a Claude Enterprise seat's monthly spend): spent and
+    // limit in currency; uncapped means no limit is set.
+    var spent: Double? = nil
+    var limit: Double? = nil
+    var currency: String? = nil
+    var uncapped: Bool? = nil
+}
+
+// moneyShort writes an amount short: $12.50, $8,412 (no cents from $100 on);
+// exact keeps the cents.
+func moneyShort(_ amount: Double, currency: String?, exact: Bool = false) -> String {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .currency
+    formatter.locale = Locale(identifier: "en_US")
+    let code = currency ?? ""
+    formatter.currencyCode = code.count == 3 ? code.uppercased() : "USD"
+    let fraction = abs(amount - amount.rounded()) >= 0.005
+    let cents = exact ? fraction : amount < 100 && fraction
+    formatter.minimumFractionDigits = cents ? 2 : 0
+    formatter.maximumFractionDigits = cents ? 2 : 0
+    return formatter.string(from: NSNumber(value: amount)) ?? String(format: "$%.2f", amount)
+}
+
+// usageValueText is a usage line's value: "62% left", "100% left · $0.22"
+// for a seat with a spend limit, "∞  $12.50 spent" with none.
+func usageValueText(_ window: UsageWindow) -> (text: String, tip: String?) {
+    let left = max(0, min(100, 100 - window.used_percent))
+    if window.uncapped == true {
+        let spent = moneyShort(window.spent ?? 0, currency: window.currency)
+        return ("∞  \(spent) spent", "\(moneyShort(window.spent ?? 0, currency: window.currency, exact: true)) spent this month, no limit")
+    }
+    if let limit = window.limit, limit > 0 {
+        let spent = window.spent ?? 0
+        return ("\(left)% left · \(moneyShort(spent, currency: window.currency))",
+                "\(moneyShort(spent, currency: window.currency, exact: true)) of \(moneyShort(limit, currency: window.currency, exact: true)) this month")
+    }
+    return ("\(left)% left", nil)
 }
 
 struct Usage: Codable, Equatable {
@@ -2572,7 +2609,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                     track.layer?.backgroundColor = dimColor.withAlphaComponent(0.24).cgColor
                     track.layer?.cornerRadius = 1.5
                     track.layer?.masksToBounds = true
-                    if left > 0 {
+                    if window.uncapped == true {
+                        // No spending limit: a full bar with a sheen that keeps
+                        // passing through it, still when motion is reduced.
+                        let fill = NSView(frame: NSRect(origin: .zero, size: barFrame.size))
+                        fill.wantsLayer = true
+                        fill.layer?.backgroundColor = accentColor.cgColor
+                        fill.layer?.cornerRadius = 1.5
+                        fill.layer?.masksToBounds = true
+                        let sheen = CAGradientLayer()
+                        sheen.frame = CGRect(x: -barFrame.width, y: 0, width: barFrame.width, height: barFrame.height)
+                        sheen.colors = [NSColor.white.withAlphaComponent(0).cgColor,
+                                        NSColor.white.withAlphaComponent(0.7).cgColor,
+                                        NSColor.white.withAlphaComponent(0).cgColor]
+                        sheen.startPoint = CGPoint(x: 0, y: 0.5)
+                        sheen.endPoint = CGPoint(x: 1, y: 0.5)
+                        fill.layer?.addSublayer(sheen)
+                        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                            let flow = CABasicAnimation(keyPath: "position.x")
+                            flow.fromValue = -barFrame.width / 2
+                            flow.toValue = barFrame.width * 1.5
+                            flow.duration = 2.4
+                            flow.repeatCount = .infinity
+                            sheen.add(flow, forKey: "flow")
+                        }
+                        track.addSubview(fill)
+                    } else if left > 0 {
                         let fill = NSView(frame: NSRect(x: 0, y: 0,
                             width: barFrame.width * CGFloat(left) / 100, height: barFrame.height))
                         fill.wantsLayer = true
@@ -2583,7 +2645,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                     row.addSubview(track)
                     // Where the usage limit moves Switcher away: a short
                     // line across the bar, at the share the account keeps.
-                    if let limit = account.usage_limit, limit > 0, limitWindowLabels.contains(window.label) {
+                    if let limit = account.usage_limit, limit > 0, window.uncapped != true, limitWindowLabels.contains(window.label) {
                         let tick = NSView(frame: NSRect(x: barFrame.minX + barFrame.width * CGFloat(min(limit, 95)) / 100 - 0.75,
                             y: barFrame.minY - 2.5, width: 1.5, height: barFrame.height + 5))
                         tick.wantsLayer = true
@@ -2596,7 +2658,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 let name = label(window.label + ":", font: usageFont, color: dimColor)
                 name.frame = line.label
                 row.addSubview(name)
-                let value = label("\(left)% left", font: valueFont, color: dimColor)
+                let shown = usageValueText(window)
+                let value = label(shown.text, font: valueFont, color: window.limit != nil || window.uncapped == true ? inkColor : dimColor)
+                value.toolTip = shown.tip
+                value.lineBreakMode = .byTruncatingTail
                 value.frame = line.value
                 row.addSubview(value)
                 if let reset = line.resetText, let frame = line.reset {

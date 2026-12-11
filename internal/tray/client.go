@@ -123,6 +123,11 @@ type Window struct {
 	Label       string  `json:"label"`
 	UsedPercent float64 `json:"used_percent"`
 	ResetsAt    float64 `json:"resets_at"`
+	// A window in money (a Claude Enterprise seat's monthly spend).
+	Spent    *float64 `json:"spent"`
+	Limit    float64  `json:"limit"`
+	Currency string   `json:"currency"`
+	Uncapped bool     `json:"uncapped"`
 }
 
 // Awake is the keep-awake state.

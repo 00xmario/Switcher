@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountHTML, stateHTML, resetAsk, endingNote } from './account-cards.js';
+import { accountHTML, stateHTML, resetAsk, endingNote, windowHTML, moneyShort } from './account-cards.js';
 
 const now = 1_800_000_000;
 const claude = {
@@ -102,4 +102,17 @@ test("Antigravity's Claude & GPT rows (C/G) show unless turned off", () => {
   const hidden = stateHTML({ accounts: [ag], antigravity_other_models: false }, now);
   assert.doesNotMatch(hidden, /C\/G/);
   assert.match(hidden, /Weekly/);
+});
+
+test('money windows put the month\'s spend on the line', () => {
+  const capped = windowHTML({ label: 'Monthly', used_percent: 84, spent: 8412.5, limit: 10000, currency: 'USD' }, 0);
+  assert.match(capped, /16% left · \$8,413/);
+  assert.match(capped, /title="\$8,412\.50 of \$10,000 this month"/);
+  const open = windowHTML({ label: 'Monthly', used_percent: 0, spent: 12.5, currency: 'USD', uncapped: true }, 0);
+  assert.match(open, /∞<\/span> \$12\.50 spent/);
+  assert.match(open, /class="is-infinite" style="width:100%"/);
+  assert.doesNotMatch(open, /% left/);
+  assert.equal(moneyShort(0.22), '$0.22');
+  assert.equal(moneyShort(300), '$300');
+  assert.equal(moneyShort(undefined), '');
 });

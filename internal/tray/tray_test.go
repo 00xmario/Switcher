@@ -697,3 +697,19 @@ func TestTheMenuBarLeavesOutInactiveAccounts(t *testing.T) {
 		t.Fatalf("accounts %+v", st.Accounts)
 	}
 }
+
+func TestMoneyWindowsShowTheSpend(t *testing.T) {
+	spent, big := 0.22, 8412.5
+	for _, tc := range []struct {
+		w    Window
+		want string
+	}{
+		{Window{Label: "Monthly", Spent: &spent, Limit: 300}, "Monthly: ▰▰▰▰▰ 100% left · $0.22"},
+		{Window{Label: "Monthly", UsedPercent: 84, Spent: &big, Limit: 10000}, "Monthly: ▰▱▱▱▱ 16% left · $8,413"},
+		{Window{Label: "Monthly", Spent: &spent, Uncapped: true}, "Monthly: ▰▰▰▰▰ ∞ $0.22 spent"},
+	} {
+		if got := usageLine(tc.w, true, 0); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
