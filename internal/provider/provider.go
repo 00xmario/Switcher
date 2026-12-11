@@ -22,6 +22,13 @@ type UsageWindow struct {
 	Label       string `json:"label"`
 	UsedPercent int    `json:"used_percent"`
 	ResetsAt    int64  `json:"resets_at,omitempty"` // unix seconds
+	// A window measured in money, such as a Claude Enterprise seat's monthly
+	// spend limit: Spent and Limit in Currency's units. Uncapped means no
+	// limit is set, so UsedPercent says nothing.
+	Spent    *float64 `json:"spent,omitempty"`
+	Limit    float64  `json:"limit,omitempty"`
+	Currency string   `json:"currency,omitempty"`
+	Uncapped bool     `json:"uncapped,omitempty"`
 }
 
 // FableWindow reports Claude's own weekly window for Fable, the model a

@@ -3092,3 +3092,16 @@ button.ins-share svg { width: 16px; height: 16px; }
 }
 .account-list:not(.compact-grid) > .account.active:first-child { border-top-left-radius: calc(var(--card-radius) - 1px); border-top-right-radius: calc(var(--card-radius) - 1px); }
 .account-list:not(.compact-grid) > .account.active:last-child { border-bottom-left-radius: calc(var(--card-radius) - 1px); border-bottom-right-radius: calc(var(--card-radius) - 1px); }
+
+/* Away from a host that stopped answering: calm, with a slow pulse that says
+   Switcher keeps looking for it. */
+.remote-banner.away { border-color: color-mix(in srgb, var(--warn) 40%, var(--border)); background: color-mix(in srgb, var(--warn) 7%, var(--surface)); }
+.remote-banner.away .remote-banner-dot { background: var(--warn); animation: host-look 2.4s ease-in-out infinite; }
+@keyframes host-look { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 45%, transparent); } 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--warn) 0%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .remote-banner.away .remote-banner-dot { animation: none; } }
+@media (max-width: 640px) { .remote-banner { flex-wrap: wrap; } .remote-banner > span:nth-child(2) { flex-basis: calc(100% - 24px); } }
+
+/* Money windows (a Claude Enterprise seat's monthly limit): the amount sits
+   under the window's name. */
+.qrow .win-label .win-money { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--dim); white-space: normal; font-variant-numeric: tabular-nums; }
+.qrow.is-uncapped .win-pct strong { font-size: 22px; }

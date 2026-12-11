@@ -273,7 +273,7 @@ func TestResetListingBacksOffAfterTooManyRequests(t *testing.T) {
 // nothing personal in it): one full reset of the weekly kind and two Fable
 // resets on separate grants with long campaign labels.
 const liveResets = `{"cedar_ember":{"eligible":true,"ineligible_reason":null,"at_limit":false,"next_grant_id":"full-reset-2611","grants":[
- {"id":"full-reset-2611","label":"One full limit reset (November 2026)","type":"weekly","resets_total":1,"resets_left":1,"usable_now":true,"use_requires_limit":false,"paused":false,"unavailable_reason":null,"gives_back_weekly":false,"ends_at":"2026-12-10T22:00:00+00:00"},
+ {"id":"full-reset-2611","label":"One full limit reset (November 2026)","type":"weekly","resets_total":1,"resets_left":1,"usable_now":true,"use_requires_limit":false,"paused":false,"unavailable_reason":null,"gives_back_weekly":false,"ends_at":"2036-12-10T22:00:00+00:00"},
  {"id":"launch-2610-fable","label":"New model launch: one Fable reset for Max, Team Premium and Enterprise Premium","type":"full","resets_total":1,"resets_left":1,"usable_now":true,"use_requires_limit":false,"paused":false,"unavailable_reason":null,"gives_back_weekly":true,"ends_at":"2027-03-09T07:59:00+00:00"},
  {"id":"launch-2610-fable-6mo","label":"New model launch: one more Fable reset at 6 months' tenure","type":"full","resets_total":1,"resets_left":1,"usable_now":true,"use_requires_limit":false,"paused":false,"unavailable_reason":null,"gives_back_weekly":true,"ends_at":"2027-03-09T07:59:00+00:00"}]}}`
 

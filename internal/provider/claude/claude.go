@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -382,20 +383,46 @@ func (p *Provider) Usage(ctx context.Context, a store.Account) (provider.Usage, 
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
+	raw, err := p.fetchUsage(ctx, a, true)
+	if err != nil {
+		return provider.Usage{}, err
+	}
+	usage, spendFound, err := p.parseUsage(a, raw, true)
+	if err != nil {
+		return provider.Usage{}, err
+	}
+	// A seat paid by use (Enterprise, Team) has no session or weekly window:
+	// its limit is the organization's monthly spend. Should skip_spend have
+	// left that out, ask once more without it.
+	if len(usage.Windows) == 0 && !spendFound && organizationSeat(a.Plan) {
+		if again, err := p.fetchUsage(ctx, a, false); err == nil {
+			if u, _, err := p.parseUsage(a, again, false); err == nil {
+				usage = u
+			}
+		}
+	}
+	return usage, nil
+}
+
+// fetchUsage reads /api/oauth/usage for the account.
+func (p *Provider) fetchUsage(ctx context.Context, a store.Account, skipSpend bool) ([]byte, error) {
 	// cedar_ember=1 adds the banked resets, as Claude Code asks for them,
 	// so listing them needs no second request.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		claudeAPIBase+"/api/oauth/usage?cedar_ember=1&skip_spend=1", nil)
+	query := "?cedar_ember=1"
+	if skipSpend {
+		query += "&skip_spend=1"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, claudeAPIBase+"/api/oauth/usage"+query, nil)
 	if err != nil {
-		return provider.Usage{}, provider.ErrUsageUnavailable
+		return nil, provider.ErrUsageUnavailable
 	}
 	if err := p.ApplyAuth(req, a); err != nil {
-		return provider.Usage{}, provider.ErrUsageUnavailable
+		return nil, provider.ErrUsageUnavailable
 	}
 	req.Header.Set("User-Agent", claudeCodeUserAgent)
 	resp, err := provider.Client().Do(req)
 	if err != nil {
-		return provider.Usage{}, provider.ErrUsageUnavailable
+		return nil, provider.ErrUsageUnavailable
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -407,13 +434,18 @@ func (p *Provider) Usage(ctx context.Context, a store.Account) (provider.Usage, 
 			p.usageWait[a.ID] = time.Now().Add(usageBackoff)
 			p.mu.Unlock()
 		}
-		return provider.Usage{}, provider.UsageStatusError(resp.StatusCode)
+		return nil, provider.UsageStatusError(resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return provider.Usage{}, provider.ErrUsageUnavailable
+		return nil, provider.ErrUsageUnavailable
 	}
+	return raw, nil
+}
 
+// parseUsage turns a usage response into windows. spendFound says the
+// response said what the account may spend this month.
+func (p *Provider) parseUsage(a store.Account, raw []byte, remember bool) (provider.Usage, bool, error) {
 	var parsed struct {
 		FiveHour *claudeWindow `json:"five_hour"`
 		SevenDay *claudeWindow `json:"seven_day"`
@@ -427,11 +459,15 @@ func (p *Provider) Usage(ctx context.Context, a store.Account) (provider.Usage, 
 				} `json:"model"`
 			} `json:"scope"`
 		} `json:"limits"`
+		ExtraUsage *claudeExtraUsage `json:"extra_usage"`
+		Spend      *claudeSpend      `json:"spend"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return provider.Usage{}, provider.ErrUsageUnavailable
+		return provider.Usage{}, false, provider.ErrUsageUnavailable
 	}
-	p.rememberResets(a, raw)
+	if remember {
+		p.rememberResets(a, raw)
+	}
 
 	var windows []provider.UsageWindow
 	if w := windowOf("Session", parsed.FiveHour); w != nil {
@@ -450,7 +486,119 @@ func (p *Provider) Usage(ctx context.Context, a store.Account) (provider.Usage, 
 			ResetsAt:    parseTimeOrZero(l.ResetsAt),
 		})
 	}
-	return provider.Usage{Available: true, Windows: windows}, nil
+	// Only a seat with no subscription window is limited by its monthly
+	// spend: on Pro or Max, extra usage is paid on top of the plan and says
+	// nothing about the plan's own room.
+	spend, found := monthlySpend(parsed.ExtraUsage, parsed.Spend, time.Now())
+	if len(windows) == 0 && spend != nil {
+		windows = append(windows, *spend)
+	}
+	return provider.Usage{Available: true, Windows: windows}, found, nil
+}
+
+// organizationSeat reports a seat an organization pays for: Enterprise or
+// Team, from the profile or Claude Code's own subscription type.
+func organizationSeat(plan string) bool {
+	switch plan {
+	case "enterprise", "team", "claude_enterprise", "claude_team":
+		return true
+	}
+	return false
+}
+
+// claudeExtraUsage is the usage response's extra_usage: what an account may
+// spend beyond a plan, or, on a seat paid by use, all it may spend. Amounts
+// are in cents.
+type claudeExtraUsage struct {
+	IsEnabled    bool     `json:"is_enabled"`
+	MonthlyLimit *float64 `json:"monthly_limit"`
+	UsedCredits  *float64 `json:"used_credits"`
+	Utilization  *float64 `json:"utilization"`
+	Currency     string   `json:"currency"`
+}
+
+// claudeSpend is the newer spend object: amounts in minor units.
+type claudeSpend struct {
+	Enabled bool         `json:"enabled"`
+	Used    *claudeMoney `json:"used"`
+	Limit   *claudeMoney `json:"limit"`
+}
+
+type claudeMoney struct {
+	AmountMinor *float64 `json:"amount_minor"`
+	Currency    string   `json:"currency"`
+	Exponent    *int     `json:"exponent"`
+}
+
+func (m *claudeMoney) amount() (float64, bool) {
+	if m == nil || m.AmountMinor == nil {
+		return 0, false
+	}
+	exp := 2
+	if m.Exponent != nil && *m.Exponent >= 0 && *m.Exponent <= 6 {
+		exp = *m.Exponent
+	}
+	return *m.AmountMinor / math.Pow10(exp), true
+}
+
+// monthlySpend is a "Monthly" window from what a seat paid by use may spend
+// this month and has spent, resetting on the 1st (UTC), as Claude's own
+// settings say; nil when the response says nothing usable. found reports
+// that the response carried a spend figure at all.
+func monthlySpend(extra *claudeExtraUsage, spend *claudeSpend, now time.Time) (*provider.UsageWindow, bool) {
+	y, m, _ := now.UTC().Date()
+	w := provider.UsageWindow{Label: "Monthly", ResetsAt: time.Date(y, m+1, 1, 0, 0, 0, 0, time.UTC).Unix()}
+	if extra != nil && extra.IsEnabled && (extra.UsedCredits != nil || extra.MonthlyLimit != nil) {
+		w.Currency = strings.ToUpper(extra.Currency)
+		if extra.UsedCredits != nil {
+			spent := *extra.UsedCredits / 100
+			w.Spent = &spent
+		}
+		if extra.MonthlyLimit != nil && *extra.MonthlyLimit > 0 {
+			w.Limit = *extra.MonthlyLimit / 100
+			switch {
+			case extra.Utilization != nil:
+				w.UsedPercent = clampPercent(*extra.Utilization)
+			case w.Spent != nil:
+				w.UsedPercent = clampPercent(*w.Spent / w.Limit * 100)
+			}
+		} else {
+			w.Uncapped = true
+		}
+		return &w, true
+	}
+	if spend != nil && spend.Enabled {
+		used, hasUsed := spend.Used.amount()
+		limit, hasLimit := spend.Limit.amount()
+		if !hasUsed && !hasLimit {
+			return nil, false
+		}
+		if hasUsed {
+			w.Spent = &used
+			w.Currency = strings.ToUpper(spend.Used.Currency)
+		}
+		if hasLimit && limit > 0 {
+			w.Limit = limit
+			w.UsedPercent = clampPercent(used / limit * 100)
+			if w.Currency == "" {
+				w.Currency = strings.ToUpper(spend.Limit.Currency)
+			}
+		} else {
+			w.Uncapped = true
+		}
+		return &w, true
+	}
+	return nil, false
+}
+
+func clampPercent(v float64) int {
+	switch {
+	case math.IsNaN(v) || v < 0:
+		return 0
+	case v > 100:
+		return 100
+	}
+	return int(v)
 }
 
 type claudeWindow struct {
@@ -719,7 +867,9 @@ func (p *Provider) ImportFromKeychain(ctx context.Context) (store.Account, error
 	}
 	acc.Email = profile.Account.Email
 	acc.Token.AccountID = profile.Account.UUID
-	acc.Plan = profile.plan()
+	if plan := profile.plan(); plan != "" {
+		acc.Plan = plan
+	}
 	if acc.Email == "" {
 		return store.Account{}, errors.New("claude profile has no email")
 	}
@@ -783,6 +933,13 @@ func (p claudeProfile) plan() string {
 	}
 	if p.Organization.Type == "claude_pro" || p.HasClaudePro {
 		return "claude_pro"
+	}
+	// Seats an organization pays for, often by use with a monthly limit.
+	switch p.Organization.Type {
+	case "claude_enterprise":
+		return "enterprise"
+	case "claude_team":
+		return "team"
 	}
 	return ""
 }
