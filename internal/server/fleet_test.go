@@ -127,7 +127,7 @@ func TestEveryComputerSharesItsLoad(t *testing.T) {
 		case "host":
 			hostSeen = m.Available && m.Role == "host" && m.Menu && m.Machine == laptop.RemoteClient.Status().HostName
 		case "self":
-			selfSeen = m.Available && m.This && !m.Remote && !m.Menu
+			selfSeen = m.Available && m.This && !m.Remote && !m.Menu && m.Machine == "MacBook"
 		case miniID:
 			miniSeen = m.Available && m.Machine == "Mini" && !m.Menu
 		}

@@ -262,8 +262,12 @@ func (a *API) handleFleet(w http.ResponseWriter, r *http.Request) {
 		placed := false
 		for _, m := range fleet {
 			if m.This {
-				// This computer's own reading is live, not the one it sent.
+				// This computer's own reading is live, not the one it sent,
+				// under the name the others know it by.
 				if !placed {
+					if m.Machine != "" {
+						own.Machine = m.Machine
+					}
 					machines = append(machines, own)
 					placed = true
 				}
