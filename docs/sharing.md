@@ -182,16 +182,24 @@ returns the client to its own accounts.
 
 ## When the host stops working
 
-If the host is down or unreachable, the client does not have to unpair. Turn
-off **Use the accounts of &lt;host&gt;** (Settings → Share between Macs, the
-**Work without it** button on the Accounts tab, the menu bar's Advanced
-submenu, the tray, or `switcher use-host off`). The client then does everything itself: its own
-accounts and usage checks, and Codex, Claude Code and Claude Desktop routed
-with its own accounts. Nothing is sent to the host. The pairing stays, also
-across restarts; turn the switch back on (or `switcher use-host on`) to use
-the host again. While paired, sharing onward stays off either way. A
-computer whose tools are handed back to their providers uses no host:
-setting Switcher up again uses it again.
+The client carries on by itself. When the host has not answered for about
+30 seconds (asleep, shut down, or off the network), the client switches to
+its own accounts: its own usage checks, and Codex, Claude Code and Claude
+Desktop routed with its own accounts. The Accounts tab, the menu bar and the
+tray say so. Meanwhile the client checks the host every 15 seconds and uses
+it again by itself once it answers twice in a row; **Try &lt;host&gt; now**
+checks at once. Nothing is copied from the host: its accounts and their
+tokens stay there, so a client with no accounts of its own offers **Add
+account** to keep working in the meantime.
+
+To stop using the host on purpose, turn off **Use the accounts of
+&lt;host&gt;** (Settings → Share between Macs, the menu bar's Advanced
+submenu, the tray, or `switcher use-host off`). The client then works with
+its own accounts until you turn it back on (or `switcher use-host on`), and
+does not go back to the host by itself. The pairing stays either way, also
+across restarts. While paired, sharing onward stays off. A computer whose
+tools are handed back to their providers uses no host: setting Switcher up
+again uses it again.
 
 ## Updating the host
 

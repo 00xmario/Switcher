@@ -831,8 +831,16 @@ func (a *API) LocalStateFields(r *http.Request) map[string]any {
 	// A paired Switcher working on its own says so; while it uses the host,
 	// the remote client's state merge replaces this with the host's view.
 	if a.RemoteClient != nil {
-		if status := a.RemoteClient.Status(); status.Connected && status.LocalOnly {
-			fields["remote"] = map[string]any{"role": "local", "host": status.HostName}
+		if status := a.RemoteClient.Status(); status.Connected && (status.LocalOnly || status.Away) {
+			remote := map[string]any{"role": "local", "host": status.HostName}
+			if status.Away {
+				// The host stopped answering: this computer works with its
+				// own accounts until the host answers again, by itself.
+				remote["away"] = true
+				remote["away_since"] = status.AwaySince.Unix()
+				remote["checked_at"] = status.CheckedAt.Unix()
+			}
+			fields["remote"] = remote
 		}
 	}
 	// Only local browsers receive the independent management key. Devices

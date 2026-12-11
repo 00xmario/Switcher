@@ -76,7 +76,9 @@ func Build(st State, status Status, now time.Time) []Item {
 		case r.Role == "client" && r.Connected:
 			items = append(items, label("Using the accounts of "+r.Host))
 		case r.Role == "client":
-			items = append(items, label("Can't reach "+r.Host+"; requests fail until it is back"))
+			items = append(items, label("Can't reach "+r.Host+"; switching to this computer's accounts soon"))
+		case r.Role == "local" && r.Away:
+			items = append(items, label(r.Host+" isn't answering; using this computer's accounts until it is back"))
 		case r.Role == "local":
 			items = append(items, label("Paired with "+r.Host+", using this computer's accounts"))
 		}

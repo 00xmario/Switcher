@@ -195,6 +195,7 @@ struct RemoteInfo: Codable, Equatable {
     let role: String?
     var host: String? = nil
     var connected: Bool? = nil
+    var away: Bool? = nil           // the host stopped answering; this Mac works alone until it answers
     var host_update: HostUpdateInfo? = nil
 }
 
@@ -2268,11 +2269,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
         if state == nil {
             let row = NSView(frame: NSRect(x: 0, y: 0, width: menuWidth, height: 36))
-            let field = label("Server unreachable", font: NSFont.systemFont(ofSize: 12.5), color: dimColor)
+            let field = label("Switcher on this Mac isn’t answering", font: NSFont.systemFont(ofSize: 12.5), color: dimColor)
             field.frame = NSRect(x: edgeInset, y: 10, width: contentWidth, height: 16)
             row.addSubview(field)
             menu.addItem(menuItemWithView(row))
         } else {
+            // The paired host stopped answering: say what this Mac does about
+            // it, so an empty or stale list never looks like a broken app.
+            if let remote = state?.remote, let host = remote.host, !host.isEmpty,
+               remote.away == true || (remote.role == "client" && remote.connected == false) {
+                let away = remote.away == true
+                let own = (state?.accounts ?? []).count
+                let text = away
+                    ? (own > 0 ? "\(host) isn’t answering · using this Mac’s accounts" : "\(host) isn’t answering · add an account to keep working")
+                    : "Can’t reach \(host) · switching to this Mac’s accounts soon"
+                let row = NSView(frame: NSRect(x: 0, y: 0, width: menuWidth, height: 34))
+                let dot = NSView(frame: NSRect(x: edgeInset, y: 14, width: 7, height: 7))
+                dot.wantsLayer = true
+                dot.layer?.cornerRadius = 3.5
+                dot.layer?.backgroundColor = NSColor.systemOrange.cgColor
+                row.addSubview(dot)
+                let note = label(text, font: NSFont.systemFont(ofSize: 12), color: dimColor)
+                note.frame = NSRect(x: edgeInset + 15, y: 9, width: contentWidth - 15, height: 16)
+                note.lineBreakMode = .byTruncatingTail
+                note.toolTip = away ? "Switcher checks \(host) every few seconds and goes back to it by itself." : nil
+                row.addSubview(note)
+                menu.addItem(menuItemWithView(row))
+            }
             let visible = (state?.order ?? ["codex", "claude", "grok", "opencode"])
                 .filter { !(state?.hidden ?? []).contains($0) }
                 .filter { providerID in

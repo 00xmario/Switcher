@@ -465,6 +465,8 @@ func run(port, desktopRelayPort int) {
 	updater.BeforeRestart, updater.RestartFailed = keepAwake.KeepThroughRestart, keepAwake.CancelRestart
 
 	remoteClient := remote.NewClient(filepath.Join(config.Dir(), "remote"), managementKey)
+	// A host that stops answering is noticed, and found again, by itself.
+	go remoteClient.Watch(context.Background())
 	// Handing the tools back to their providers, before Switcher is removed.
 	// A Switcher that was handed back stays off its accounts from here on,
 	// before the first usage poll could refresh a token the tools now own.
@@ -485,7 +487,9 @@ func run(port, desktopRelayPort int) {
 		},
 		Paired: remoteClient.Paired,
 		UseHost: handback.Funcs{
-			OnFunc: remoteClient.Connected,
+			// The user's choice, not whether the host answers right now:
+			// handing back while away from the host must still keep it off.
+			OnFunc: remoteClient.UsesHostByChoice,
 			SetFunc: func(on bool) error {
 				_, err := remoteClient.SetLocalOnly(!on)
 				return err
@@ -690,15 +694,18 @@ func run(port, desktopRelayPort int) {
 		defer tailnet.Close()
 		defer remoteHost.Close()
 	}
-	if desktopRelay != nil {
-		remoteClient.OnChange(func(connected bool) {
+	remoteClient.OnChange(func(connected bool) {
+		if desktopRelay != nil {
 			if connected {
 				desktopRelay.SetRemote(remoteClient.Inference)
 			} else {
 				desktopRelay.SetRemote(nil)
 			}
-		})
-	}
+		}
+		// Open screens switch between the host's accounts and this
+		// computer's own at once, also when the host went away or came back.
+		api.StateChanged()
+	})
 
 	// Exchanged with the host only once sharing is set up above.
 	go api.RunUsageSharing(context.Background())

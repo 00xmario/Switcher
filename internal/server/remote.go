@@ -351,6 +351,17 @@ func (a *API) handleRemoteUseHost(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": errHandedBackHost})
 		return
 	}
+	// Away from a host that stopped answering, using it again means trying
+	// it now: it is used once it answers, and this computer keeps working
+	// with its own accounts while it does not.
+	if *body.Enabled && a.RemoteClient.Status().Away {
+		if err := a.RemoteClient.TryHost(r.Context()); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": a.RemoteClient.Status().HostName + " still isn’t answering"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"client": a.RemoteClient.Status()})
+		return
+	}
 	status, err := a.RemoteClient.SetLocalOnly(!*body.Enabled)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save the choice"})

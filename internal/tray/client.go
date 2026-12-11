@@ -37,6 +37,7 @@ type State struct {
 	Awake  *Awake `json:"awake"`
 	Remote *struct {
 		Role      string `json:"role"` // client: using the host; local: paired, not using it
+		Away      bool   `json:"away"` // local because the host stopped answering
 		Host      string `json:"host"`
 		Connected bool   `json:"connected"`
 		// HostUpdate is the host's Switcher version and update, while used.

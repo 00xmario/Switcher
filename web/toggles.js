@@ -10,13 +10,27 @@ export const machineWord = platform => platform === 'linux' ? 'computer' : 'Mac'
 
 // remoteBannerHTML says whose accounts this Switcher uses. An unreachable
 // host offers to work without it; a host not in use offers to use it again.
-export function remoteBannerHTML(remote, platform) {
+export function remoteBannerHTML(remote, platform, ownAccounts = 0) {
   const word = machineWord(platform);
+  const host = `<strong>${escape(remote?.host)}</strong>`;
+  if (remote?.role === 'local' && remote.away) {
+    // The host stopped answering: this computer carries on with its own
+    // accounts and goes back to the host by itself once it answers.
+    return `
+    <div class="remote-banner away">
+      <span class="remote-banner-dot" aria-hidden="true"></span>
+      <span>${ownAccounts
+        ? `${host} isn’t answering, so this ${word} is using its own accounts. It goes back to ${host} by itself as soon as it answers.`
+        : `${host} isn’t answering. This ${word} has no accounts of its own: add one to keep working. Switcher goes back to ${host} by itself as soon as it answers.`}</span>
+      ${ownAccounts ? '' : '<button type="button" data-banner-add>Add account</button>'}
+      <button type="button" data-use-host="on">Try ${escape(remote.host)} now</button>
+    </div>`;
+  }
   if (remote?.role === 'local') {
     return `
     <div class="remote-banner local">
       <span class="remote-banner-dot" aria-hidden="true"></span>
-      <span>Paired with <strong>${escape(remote.host)}</strong>, using this ${word}'s own accounts.</span>
+      <span>Paired with ${host}, using this ${word}'s own accounts.</span>
       <button type="button" data-use-host="on">Use ${escape(remote.host)} again</button>
     </div>`;
   }
@@ -25,9 +39,9 @@ export function remoteBannerHTML(remote, platform) {
     <div class="remote-banner ${remote.connected ? '' : 'offline'}">
       <span class="remote-banner-dot" aria-hidden="true"></span>
       <span>${remote.connected
-        ? `Using the accounts on <strong>${escape(remote.host)}</strong>`
-        : `Can't reach <strong>${escape(remote.host)}</strong>. Showing its last known accounts; requests fail until it is back.`}</span>
-      ${remote.connected ? '' : `<button type="button" data-use-host="off">Work without it</button>`}
+        ? `Using the accounts on ${host}`
+        : `Can't reach ${host}. If it stays away, this ${word} switches to its own accounts in a moment.`}</span>
+      ${remote.connected ? '' : `<button type="button" data-use-host="off">Use this ${word}'s accounts now</button>`}
       <button type="button" data-open-settings>Settings</button>
     </div>`;
 }

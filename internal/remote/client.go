@@ -55,7 +55,21 @@ type ClientStatus struct {
 	Reachable bool      `json:"reachable"`
 	Error     string    `json:"error,omitempty"`
 	CheckedAt time.Time `json:"checked_at,omitempty"`
+	// Away means the host stopped answering, so this Switcher works with its
+	// own accounts by itself until the host answers again (AwaySince).
+	Away      bool      `json:"away,omitempty"`
+	AwaySince time.Time `json:"away_since,omitempty"`
 }
+
+// While the host does not answer for failoverAfter, this Switcher works with
+// its own accounts, as if set to work without it, and checks the host every
+// hostProbeEvery; after returnAfter answers in a row it uses the host again.
+// Nothing is copied from the host: its accounts and tokens stay there.
+var (
+	failoverAfter  = 30 * time.Second
+	hostProbeEvery = 15 * time.Second
+	returnAfter    = 2
+)
 
 // Client forwards this Switcher's accounts and provider traffic to a host.
 type Client struct {
@@ -70,9 +84,15 @@ type Client struct {
 	checkedAt     time.Time
 	hostState     map[string]any
 	hostRead      bool // the last read of hostState succeeded
-	onChange      func(bool)
-	refreshedAt   time.Time
-	tailnet       func(ctx context.Context, address string) (net.Conn, bool, error)
+	// failingSince is the first failure to reach the host in a row; away is
+	// set once that lasts failoverAfter (see failoverAfter).
+	failingSince time.Time
+	away         bool
+	awaySince    time.Time
+	answered     int // host answers in a row while away
+	onChange     func(bool)
+	refreshedAt  time.Time
+	tailnet      func(ctx context.Context, address string) (net.Conn, bool, error)
 	// identified dials through the add-on and says which node the tunnel
 	// reached; system asks the Tailscale app. Both serve pairing without a
 	// code, and tests replace them.
@@ -83,6 +103,8 @@ type Client struct {
 	ownTailnet func() ([]string, error)
 	// hostInstalling is set while this Mac waits on the host's install.
 	hostInstalling atomic.Bool
+	// hostReading is set while a read of the host's state runs on its own.
+	hostReading atomic.Bool
 	// skill is the host's skill as last read, for the settings page.
 	skill skillCache
 	usage usageCache
@@ -135,13 +157,14 @@ func (c *Client) OnChange(fn func(connected bool)) {
 	fn(connected)
 }
 
-func (c *Client) usingHostLocked() bool { return c.cfg != nil && !c.cfg.LocalOnly }
+func (c *Client) usingHostLocked() bool { return c.cfg != nil && !c.cfg.LocalOnly && !c.away }
 
 func (c *Client) setLocked(cfg *clientFile) {
 	c.cfg = cfg
 	c.transport = nil
 	c.hostState, c.hostRead = nil, false
 	c.lastGood = ""
+	c.failingSince, c.away, c.awaySince, c.answered = time.Time{}, false, time.Time{}, 0
 	if cfg != nil {
 		c.transport = c.newTransport(cfg)
 	}
@@ -266,6 +289,14 @@ func (c *Client) Connected() bool {
 	return c.usingHostLocked()
 }
 
+// UsesHostByChoice reports that this Switcher is set to use its paired host,
+// also while it works alone because the host is not answering.
+func (c *Client) UsesHostByChoice() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cfg != nil && !c.cfg.LocalOnly
+}
+
 // Paired reports whether a host is paired, whether or not it is in use.
 func (c *Client) Paired() bool {
 	c.mu.Lock()
@@ -300,6 +331,9 @@ func (c *Client) SetLocalOnly(on bool) (ClientStatus, error) {
 	if !on {
 		c.reachable, c.lastErr = false, ""
 	}
+	// The user's choice replaces a failover either way: using the host again
+	// starts from a clean slate, and working without it is not "away".
+	c.failingSince, c.away, c.awaySince, c.answered = time.Time{}, false, time.Time{}, 0
 	onChange := c.onChange
 	c.mu.Unlock()
 	if onChange != nil {
@@ -319,7 +353,8 @@ func (c *Client) Status() ClientStatus {
 	if address == "" {
 		address = c.cfg.Addresses[0]
 	}
-	return ClientStatus{Connected: true, LocalOnly: c.cfg.LocalOnly, HostName: plainText(c.cfg.HostName), Address: address, Reachable: c.reachable, Error: c.lastErr, CheckedAt: c.checkedAt}
+	return ClientStatus{Connected: true, LocalOnly: c.cfg.LocalOnly, HostName: plainText(c.cfg.HostName), Address: address, Reachable: c.reachable, Error: c.lastErr, CheckedAt: c.checkedAt,
+		Away: c.away && !c.cfg.LocalOnly, AwaySince: c.awaySince}
 }
 
 // target splits an address the user entered, such as studio.local or
@@ -721,14 +756,144 @@ func (c *Client) Disconnect() error {
 }
 
 func (c *Client) note(err error) {
+	// A request its caller gave up on says nothing about the host.
+	if err != nil && errors.Is(err, context.Canceled) {
+		return
+	}
+	now := time.Now()
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.checkedAt = time.Now()
+	c.checkedAt = now
 	c.reachable = err == nil
 	c.lastErr = ""
 	if err != nil {
 		c.lastErr = err.Error()
 	}
+	// Failures only start the clock; the watch confirms with the host itself
+	// before working alone (see Watch), so a slow or failing route alone
+	// never moves this computer off a host that answers.
+	if err == nil {
+		c.failingSince = time.Time{}
+	} else if c.failingSince.IsZero() {
+		c.failingSince = now
+	}
+	c.mu.Unlock()
+}
+
+// Watch checks the host now and then until ctx ends: while the host is in
+// use and nothing reached it lately or requests to it fail, and while away
+// from it. The same check decides both ways: once it has failed for
+// failoverAfter, this computer works alone; after returnAfter answers in a
+// row, it uses the host again. A host that refuses this device is not
+// "away": pairing again is the cure, and the status says so.
+func (c *Client) Watch(ctx context.Context) {
+	t := time.NewTicker(hostProbeEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		c.mu.Lock()
+		cfg := c.cfg
+		paired := cfg != nil && !cfg.LocalOnly
+		idle := !c.away && c.failingSince.IsZero() && time.Since(c.checkedAt) < hostProbeEvery
+		c.mu.Unlock()
+		if !paired || idle {
+			continue
+		}
+		err, rejected := c.probe(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		now := time.Now()
+		var change func(bool)
+		connected := false
+		c.mu.Lock()
+		if c.cfg != cfg || c.cfg.LocalOnly {
+			// Paired again, or set to work alone, while the check ran.
+			c.mu.Unlock()
+			continue
+		}
+		c.checkedAt, c.reachable, c.lastErr = now, err == nil, ""
+		if err != nil {
+			c.lastErr = err.Error()
+		}
+		switch {
+		case c.away && err == nil:
+			if c.answered++; c.answered >= returnAfter {
+				c.comeBackLocked()
+				change, connected = c.onChange, true
+			}
+		case c.away:
+			c.answered = 0
+		case err == nil || rejected:
+			c.failingSince = time.Time{}
+		case c.failingSince.IsZero():
+			c.failingSince = now
+		case now.Sub(c.failingSince) >= failoverAfter:
+			c.away, c.awaySince, c.answered = true, now, 0
+			if c.transport != nil {
+				c.transport.CloseIdleConnections()
+			}
+			change = c.onChange
+		}
+		c.mu.Unlock()
+		if change != nil {
+			change(connected)
+		}
+	}
+}
+
+// TryHost checks the host at once while away from it, and uses it again if
+// it answers.
+func (c *Client) TryHost(ctx context.Context) error {
+	if err, _ := c.probe(ctx); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	var back func(bool)
+	if c.away && c.cfg != nil && !c.cfg.LocalOnly {
+		c.comeBackLocked()
+		back = c.onChange
+	}
+	c.mu.Unlock()
+	if back != nil {
+		back(true)
+	}
+	return nil
+}
+
+// comeBackLocked uses the host again after it answered.
+func (c *Client) comeBackLocked() {
+	c.away, c.awaySince, c.answered, c.failingSince = false, time.Time{}, 0, time.Time{}
+	c.reachable, c.lastErr, c.checkedAt = true, "", time.Now()
+	c.hostState, c.hostRead = nil, false
+}
+
+// probe asks the host who it is: a small request that it answers only to
+// this paired device. rejected means the host answered but no longer
+// accepts this device.
+func (c *Client) probe(ctx context.Context) (err error, rejected bool) {
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://switcher-host/remote/hello", nil)
+	if err != nil {
+		return err, false
+	}
+	resp, err := c.send(req, true)
+	if err != nil {
+		return fmt.Errorf("the Switcher host is unreachable: %w", err), false
+	}
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	resp.Body.Close()
+	switch {
+	case resp.Header.Get(rejectedHeader) != "":
+		return errors.New("the host no longer accepts this Mac; pair again"), true
+	case resp.StatusCode != http.StatusOK:
+		return fmt.Errorf("the host answered %d", resp.StatusCode), false
+	}
+	return nil, false
 }
 
 // do sends one request to the host as this paired device.
@@ -1260,6 +1425,9 @@ func (c *Client) serveState(w http.ResponseWriter, r *http.Request, local LocalS
 // readHostState asks the host for its state and keeps it for State. On a
 // failure it answers the last state read, and false.
 func (c *Client) readHostState(ctx context.Context) (map[string]any, bool) {
+	c.mu.Lock()
+	pairing := c.cfg
+	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://switcher-host/api/state", nil)
@@ -1283,6 +1451,12 @@ func (c *Client) readHostState(ctx context.Context) (map[string]any, bool) {
 		sanitizeHostState(state)
 	}
 	c.mu.Lock()
+	if c.cfg != pairing {
+		// Paired with another host meanwhile: this answer is not its.
+		state = c.hostState
+		c.mu.Unlock()
+		return state, false
+	}
 	if err == nil {
 		c.hostState = state
 	} else {
@@ -1303,8 +1477,19 @@ func (c *Client) readHostState(ctx context.Context) (map[string]any, bool) {
 func (c *Client) State(r *http.Request, local LocalState, read bool) map[string]any {
 	c.mu.Lock()
 	state, ok := c.hostState, c.hostRead
+	failing := !c.failingSince.IsZero()
 	c.mu.Unlock()
-	if read || state == nil {
+	switch {
+	case read && failing:
+		// A host that is not answering would hold every screen for seconds:
+		// show what it said last at once, and ask it again meanwhile.
+		if c.hostReading.CompareAndSwap(false, true) {
+			go func() {
+				defer c.hostReading.Store(false)
+				c.readHostState(context.WithoutCancel(r.Context()))
+			}()
+		}
+	case read || state == nil:
 		state, ok = c.readHostState(r.Context())
 	}
 	if state == nil {
