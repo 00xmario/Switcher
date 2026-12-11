@@ -1,6 +1,6 @@
 ---
 name: switcher
-description: Drive the Switcher app on this computer, which holds the user's AI subscription accounts (Claude, Codex/ChatGPT, Grok, OpenCode, Gemini, Copilot) and routes Claude Code, Claude Desktop and Codex through the one selected per provider. Use it whenever the user talks about Switcher, switching or picking a Claude/Codex/ChatGPT account, usage or quota left, weekly limits, resets, keeping a percentage on an account, switching automatically when an account reaches some percentage, a canceled subscription to use up before it ends, banked resets, sharing accounts with another computer, or how busy this computer or the Switcher host is.
+description: Drive the Switcher app on this computer, which holds the user's AI subscription accounts (Claude, Codex/ChatGPT, Grok, OpenCode, Gemini, Copilot) and routes Claude Code, Claude Desktop and Codex through the one selected per provider. Use it whenever the user talks about Switcher, switching or picking a Claude/Codex/ChatGPT account, usage or quota left, weekly limits, resets, keeping a percentage on an account, switching automatically when an account reaches some percentage, a canceled subscription to use up before it ends, banked resets, a Claude Enterprise or Team seat's monthly spend, sharing accounts with another computer, or how busy their computers are (this one, the Switcher host, every paired computer) and what is using them.
 metadata:
   managed-by: switcher
 ---
@@ -35,6 +35,11 @@ set. You control it with the `switcher` command.
   ("Session" is the 5-hour window, "Weekly", "Monthly", or a model's own
   window), `used_percent` and `resets_at` (Unix seconds). Left is
   `100 - used_percent`. Talk to the user in "left", as Switcher does.
+- Some windows are money, not a share: a Claude Enterprise or Team seat
+  paid by use has a "Monthly" window with `spent` and `limit` in `currency`
+  (`$0.22 of $300` is `spent: 0.22, limit: 300`); it switches away at 100%
+  like any other. `uncapped: true` means no limit is set: say what was
+  spent ("$12.50 spent this month, no limit") and ignore `used_percent`.
 
 ## Usage limits: keep a share and switch automatically
 
@@ -130,8 +135,12 @@ the user says the subscription ends then.
 | Spend a Fable reset by itself at Fable's / the weekly / either limit (Claude) | `switcher fable-reset <account> [fable\|weekly\|both\|off] --json` |
 | Day a canceled subscription ends (used first until then) | `switcher ends <account> [YYYY-MM-DD\|off] --json` |
 | Refresh usage now | `switcher refresh [account] --json` |
-| How busy this computer, or the host, is | `switcher load --json` |
-| What is using it, by app (processor, memory, graphics) | `switcher load --apps --json` |
+| How busy each of the user's computers is, and the busiest reading | `switcher load --json` |
+| One computer's load | `switcher load <computer> --json` |
+| What is using a computer, by app (processor, memory, graphics) | `switcher load <computer> --apps --json` |
+| Which computers the menu bar shows, and how | `switcher load menu [computers\|auto] [--layout rings\|rows\|peak\|auto] --json` |
+| Use the paired host again, or work without it and stay paired | `switcher use-host [on\|off] --json` |
+| The host's Switcher version; update it (only when asked) | `switcher update-host [--yes] --json` |
 | Install this skill on this computer and its host | `switcher skill install --on both --json` |
 | Spend a banked reset (Codex, Claude), only when asked | `switcher reset <account> [--kind fable\|weekly] --yes --json` |
 | Settings | `switcher settings --json`, `switcher settings set auto_switch_claude=false --json` |
@@ -143,7 +152,8 @@ Settings keys: `auto_switch_claude` (move Claude off an account that runs
 out, default on), `auto_use_reset` (spend a Codex banked reset automatically
 before falling back to a Free account or one at its usage limit; a Claude
 account spends its resets on its own only when turned on in its ⋯ menu), `menu_usage_bars`,
-`reset_notifications`, `compact_accounts`, `merge_accounts`.
+`reset_notifications`, `compact_accounts`, `merge_accounts`,
+`antigravity_other_models` (show Antigravity's Claude & GPT quota).
 
 ## Answering questions
 
@@ -153,16 +163,46 @@ account spends its resets on its own only when turned on in its ⋯ menu), `menu
   Claude also say which one Claude Code uses (`claude_code: true`).
 - "Why did it switch?" An account ran out, or reached its usage limit
   (`at_limit: true`). Show the limits with `switcher accounts --json`.
-- "Is the server busy?" `switcher load --json` gives `cpu`, `memory` and
-  `gpu` in percent, `cores`, `memory_used`/`memory_total` in bytes;
-  `remote: true` means it is the paired host's load (`machine` names it).
-- "What is using it?" `switcher load --apps --json` adds `apps`: each app's
-  `name`, `processes`, `cpu` (percent of the whole machine), `memory`
-  (bytes) and, when `gpu_apps` is true, `gpu` (percent) and `gpu_memory`.
-  `apps_unavailable: true` means the listing failed this time (then `apps`
-  and `processes` say nothing): try again.
-  Only apps using something are listed. The dashboard's Load page shows the
-  same, live.
+- "Is the server busy?", "How are my machines doing?" See "Load" below.
+
+## Load: how busy every computer is
+
+Every computer that shares its accounts or uses another's sends its
+processor, memory and graphics load to the host, so `switcher load --json`
+on any of them lists them all under `machines`. Each has `id` ("self" is
+this computer, "host" the host it uses, other paired computers a hex id),
+`machine` (its name), `role` ("host" or "device"), `this` (the computer
+asking), `available`, and with a reading `cpu`, `memory` and `gpu` in
+percent, `cores`, `memory_used`/`memory_total` in bytes. No `gpu` means it
+has no graphics reading, not 0%. Without a reading, `reason` says why:
+`waiting` (it has not sent one yet; it needs Switcher 1.52.0 or later),
+`offline` (no reading for over 35 seconds; `seen_at` is the last one, Unix
+seconds), `unreachable`, `update` or `unsupported`. `busiest` names the
+highest reading of any computer (`machine`, `resource`: cpu, memory or gpu,
+`percent`).
+
+- `<computer>` is a computer's name, a unique part of it, its id, `this`
+  or `host`.
+- "Is anything being abused?", "Which machine is struggling?" Run
+  `switcher load --json`, lead with `busiest` and any computer above about
+  80% CPU, memory or GPU, then run `switcher load <that computer> --apps
+  --json` and name the apps responsible.
+- "What is eating my MacBook?" `switcher load macbook --apps --json` adds
+  `apps`: each app's `name`, `processes`, `cpu` (percent of the whole
+  machine), `memory` (bytes) and, when `gpu_apps` is true, `gpu` (percent)
+  and `gpu_memory`. Another computer's apps come through the host and take a
+  few seconds; the command waits for them. `reason: "pending"` means they
+  did not arrive in time: try again. `apps_unavailable: true` means the
+  listing failed this time: try again. Only apps using something are listed.
+- The menu bar's load card shows the computers chosen for it on this
+  computer (Settings → General → Load in the menu bar; `menu: true` in the
+  list). With none chosen (`auto: true`) it shows the computer doing the
+  work. "Show my MacBook and k12 in the menu bar" is `switcher load menu
+  macbook k12`; `switcher load menu auto` goes back to the default. Layouts:
+  `rings` (a set of rings per computer), `rows` (one line per computer),
+  `peak` (one set of rings with the highest reading of each, and where it
+  is) and `auto` (rings for one computer, rows for more).
+- The dashboard's Load page shows the same, live.
 
 ## Sharing between computers
 
@@ -171,6 +211,16 @@ usage, switches and limits are the host's, and commands run on either
 computer act on the host's accounts. `switcher status --json` shows the
 pairing under `sharing`. Pairing and unpairing (`connect`, `disconnect`,
 `share`) change how the user's tools work: do them only when asked.
+
+When the host stops answering for about 30 seconds (asleep, shut down,
+off the network), the computer works with its own accounts by itself and
+goes back to the host once it answers again; `sharing.client.away: true`
+(with `away_since`) says this is happening. Nothing needs doing; `switcher
+use-host on --json` checks the host right now. A computer with no accounts
+of its own cannot do much meanwhile: suggest `switcher login <provider>`
+only if the user wants to keep working. `switcher use-host off` is the
+user choosing to work without the host (`local_only: true`): it does not go
+back by itself until `switcher use-host on`.
 
 ## Do not
 

@@ -140,7 +140,8 @@ switcher status                      # accounts, usage, sharing, Claude Desktop
 switcher use work@example.com        # switch
 switcher limit work@example.com 10   # keep 10% for the chat apps
 switcher reset codex --yes           # spend a banked reset
-switcher load --apps                 # what is using this Mac or the host
+switcher load                        # how busy each of your computers is
+switcher load macbook --apps         # what is using one of them
 switcher status --json               # for agents and scripts
 ```
 

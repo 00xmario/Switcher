@@ -37,6 +37,11 @@ type remoteStatus struct {
 		Address   string `json:"address,omitempty"`
 		Reachable bool   `json:"reachable"`
 		Error     string `json:"error,omitempty"`
+		// Away: the host stopped answering, so this computer works with its
+		// own accounts and goes back to the host by itself once it answers.
+		Away      bool   `json:"away,omitempty"`
+		AwaySince string `json:"away_since,omitempty"`
+		CheckedAt string `json:"checked_at,omitempty"`
 	} `json:"client"`
 	Tailnet *struct {
 		Installed   bool   `json:"installed"`
@@ -54,11 +59,19 @@ type remoteStatus struct {
 func (c *ctx) remote() (remoteStatus, error) {
 	var st remoteStatus
 	err := c.cl.call(http.MethodGet, "/api/remote", nil, &st)
+	// The server writes an unset time as year 1; it says nothing.
+	for _, t := range []*string{&st.Client.AwaySince, &st.Client.CheckedAt} {
+		if strings.HasPrefix(*t, "0001-") {
+			*t = ""
+		}
+	}
 	return st, err
 }
 
 func sharingText(r remoteStatus) string {
 	switch {
+	case r.Client.Connected && r.Client.Away:
+		return fmt.Sprintf("%s is not answering, so this computer uses its own accounts; it goes back to %s by itself once it answers (switcher use-host on tries now)", r.Client.HostName, r.Client.HostName)
 	case r.Client.Connected && r.Client.LocalOnly:
 		return fmt.Sprintf("paired with %s, but using this Switcher's own accounts (switcher use-host on to use it again)", r.Client.HostName)
 	case r.Client.Connected && r.Client.Reachable:

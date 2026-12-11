@@ -79,7 +79,7 @@ func init() {
 		{name: "ends", args: "<account> [YYYY-MM-DD|off]", summary: "Set the day a subscription ends; Switcher uses that account first until then", help: endsHelp, run: runEnds},
 		{name: "inactive", args: "<account> [on|off]", summary: "Keep an account but stop using it, hidden from the menu bar", help: inactiveHelp, run: runInactive},
 		{name: "fable-reset", args: "<account> [fable|weekly|both|off]", summary: "Let a Claude account spend a banked Fable reset by itself when a limit is used up", help: fableResetHelp, run: runFableReset},
-		{name: "load", args: "[--apps]", summary: "Show how busy this computer, or the host it uses, is; --apps: what is using it", run: runLoad},
+		{name: "load", args: "[computer] [--apps] | menu [computers|auto] [--layout L]", summary: "Show how busy each of your computers is; --apps: what is using one; menu: what the menu bar shows", help: loadHelp, run: runLoad},
 		{name: "remove", args: "<account> --yes", summary: "Remove an account from Switcher", run: runRemove},
 		{name: "refresh", args: "[account]", summary: "Refresh usage for one or all accounts", run: runRefresh},
 		{name: "reset", args: "<account|provider> [--kind K] --yes", summary: "Spend a banked reset (Codex, Claude) on an account", help: resetHelp, run: runReset},

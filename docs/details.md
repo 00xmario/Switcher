@@ -190,8 +190,10 @@ required; OpenCode Go uses its own API key.
   `GET /api/system/fleet/apps?id=` every two seconds while it is open and
   nothing otherwise (an older Switcher, `GET /api/system/apps`); another
   computer's apps come through the host, kept to short plain names and
-  numbers in range, a few seconds after the page asks. `switcher load
-  --apps` prints this computer's or the host's.
+  numbers in range, a few seconds after the page asks. `switcher load`
+  prints every computer's reading and the busiest one, `switcher load
+  <computer> --apps` what is using one of them, and `switcher load menu`
+  shows or sets the menu bar's choice.
 - **Skill for AI agents**: `~/.agents/skills/switcher/SKILL.md` tells coding
   agents what Switcher is and how to drive it with the `switcher` command;
   Claude Code finds it through a relative link in `~/.claude/skills` (or
