@@ -3105,3 +3105,16 @@ button.ins-share svg { width: 16px; height: 16px; }
    under the window's name. */
 .qrow .win-label .win-money { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--dim); white-space: normal; font-variant-numeric: tabular-nums; }
 .qrow.is-uncapped .win-pct strong { font-size: 22px; }
+
+/* No spending limit: the bar is always full and keeps flowing, with ∞ where
+   the percent would be. */
+.qrow.is-uncapped .win-pct strong { font-size: 30px; font-weight: 500; line-height: .8; }
+.qrow.is-uncapped .fill.is-infinite {
+  width: 100%; opacity: .78;
+  background-image: linear-gradient(100deg, transparent 0 35%, color-mix(in srgb, #fff 38%, transparent) 50%, transparent 65% 100%),
+    repeating-linear-gradient(120deg, var(--q) 0 14px, color-mix(in srgb, var(--q) 82%, #fff) 14px 28px);
+  background-size: 260% 100%, 64px 100%;
+  animation: win-infinite 4.5s linear infinite;
+}
+@keyframes win-infinite { from { background-position: 130% 0, 0 0; } to { background-position: -130% 0, 64px 0; } }
+@media (prefers-reduced-motion: reduce) { .qrow.is-uncapped .fill.is-infinite { animation: none; } }

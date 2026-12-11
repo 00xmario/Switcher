@@ -673,9 +673,9 @@ function windowHTML(win, providerID, limit = 0, label = win.label) {
   if (win.uncapped) {
     return `
     <div class="qrow is-money is-uncapped" data-quota-window="${escapeHTML(win.label)}" style="--provider-color:${color}">
-      <div class="win-label">${escapeHTML(label)}<small class="win-money">No limit set</small></div>
-      <div class="win-pct"><strong>${escapeHTML(moneyText(win.spent || 0, win.currency))}</strong><span>spent</span></div>
-      <div class="win-bar"><div class="bar"></div></div>
+      <div class="win-label">${escapeHTML(label)}<small class="win-money">${escapeHTML(moneyText(win.spent || 0, win.currency))} spent</small></div>
+      <div class="win-pct"><strong class="win-infinity" aria-hidden="true">∞</strong><span>no limit</span></div>
+      <div class="win-bar"><div class="bar" role="img" aria-label="${escapeHTML(label)}: no spending limit"><div class="fill is-infinite"></div></div></div>
       ${reset}
     </div>`;
   }
@@ -731,6 +731,7 @@ function labelWidth(labels, amounts = []) {
 
 // moneyLine is a money window's "$0.22 of $300", or '' for other windows.
 function moneyLine(win) {
+  if (win.uncapped) return `${moneyText(win.spent || 0, win.currency)} spent`;
   return win.limit > 0 ? `${moneyText(win.spent || 0, win.currency)} of ${moneyText(win.limit, win.currency)}` : '';
 }
 
