@@ -76,6 +76,16 @@ func shortFailover(t *testing.T) {
 	t.Cleanup(func() { failoverAfter, hostProbeEvery = after, every })
 }
 
+// watch runs the client's watch until the test ends, and waits for it to
+// stop before the test's timings are put back.
+func watch(t *testing.T, client *Client) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); client.Watch(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -120,9 +130,7 @@ func TestAHostThatStopsAnsweringIsLeftAndFoundAgain(t *testing.T) {
 		handler.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(`{}`)))
 		return w.Body.String()
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go client.Watch(ctx)
+	watch(t, client)
 
 	if got := serve("/api/accounts/x/activate"); strings.HasPrefix(got, "local") {
 		t.Fatalf("with the host up, the request stayed here: %q", got)
@@ -162,9 +170,7 @@ func TestWorkingWithoutTheHostIsLeftAlone(t *testing.T) {
 	if _, err := client.SetLocalOnly(true); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go client.Watch(ctx)
+	watch(t, client)
 	time.Sleep(150 * time.Millisecond)
 	if s := client.Status(); client.Connected() || s.Away || !s.LocalOnly {
 		t.Fatalf("local only after watching: connected=%v %+v", client.Connected(), s)
@@ -192,9 +198,7 @@ func TestARefusingHostIsNotTakenForAway(t *testing.T) {
 	if err := host.Revoke(host.Status().Devices[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go client.Watch(ctx)
+	watch(t, client)
 	time.Sleep(300 * time.Millisecond)
 	if s := client.Status(); s.Away || !strings.Contains(s.Error, "pair again") {
 		t.Fatalf("refused: %+v", s)
@@ -206,9 +210,7 @@ func TestARefusingHostIsNotTakenForAway(t *testing.T) {
 func TestFailingRequestsAloneDoNotLeaveAnAnsweringHost(t *testing.T) {
 	shortFailover(t)
 	_, client := pairedPair(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go client.Watch(ctx)
+	watch(t, client)
 	for i := 0; i < 15; i++ {
 		client.note(errors.New("the host answered 500"))
 		time.Sleep(20 * time.Millisecond)
