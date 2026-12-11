@@ -1,6 +1,6 @@
 ---
 name: switcher
-description: Drive the Switcher app on this computer, which holds the user's AI subscription accounts (Claude, Codex/ChatGPT, Grok, OpenCode, Gemini, Copilot) and routes Claude Code, Claude Desktop and Codex through the one selected per provider. Use it whenever the user talks about Switcher, switching or picking a Claude/Codex/ChatGPT account, usage or quota left, weekly limits, resets, keeping a percentage on an account, switching automatically when an account reaches some percentage, a canceled subscription to use up before it ends, banked resets, a Claude Enterprise or Team seat's monthly spend, sharing accounts with another computer, or how busy their computers are (this one, the Switcher host, every paired computer) and what is using them.
+description: Drive the Switcher app on this computer, which holds the user's AI subscription accounts (Claude, Codex/ChatGPT, Grok, OpenCode, Antigravity, Gemini, Copilot) and routes Claude Code, Claude Desktop and Codex through the one selected per provider. Use it whenever the user talks about Switcher, switching or picking a Claude/Codex/ChatGPT account, usage or quota left, weekly limits, resets, keeping a percentage on an account, switching automatically when an account reaches some percentage, a canceled subscription to use up before it ends, banked resets, a Claude Enterprise or Team seat's monthly spend, how many tokens and dollars their AI tools used, whether they will run out before a reset, sharing accounts with another computer, or how busy their computers are (this one, the Switcher host, every paired computer) and what is using them.
 metadata:
   managed-by: switcher
 ---
@@ -30,11 +30,17 @@ set. You control it with the `switcher` command.
 - Commands that change something the user cannot undo need `--yes`. Pass
   `--yes` only when the user asked for exactly that action in this
   conversation: `remove`, `reset` (spends a banked reset), `disconnect`,
-  `hand-back on`, `desktop restart`, `share revoke`, `away remove`.
+  `hand-back on`, `desktop restart`, `desktop sync`, `share revoke`,
+  `phone revoke`, `away remove`, `update install`, `quit`,
+  `antigravity mode oauth`. Before `update install`, `quit` or a Desktop
+  restart or sync, check `switcher desktop --json`: with `in_flight` above 0
+  a request is running; say so and wait for the user.
 - Usage is shown as **percent left**. In JSON each usage window has `label`
-  ("Session" is the 5-hour window, "Weekly", "Monthly", or a model's own
-  window), `used_percent` and `resets_at` (Unix seconds). Left is
-  `100 - used_percent`. Talk to the user in "left", as Switcher does.
+  ("Session" is the 5-hour window, called "5-hour" for Antigravity,
+  "Weekly", "Monthly", or a model's own window), `used_percent` and
+  `resets_at` (Unix seconds). Left is `100 - used_percent`. Talk to the
+  user in "left", as Switcher does. An account without `usage_limit` has
+  no limit; one without `end_date` has no end day set.
 - Some windows are money, not a share: a Claude Enterprise or Team seat
   paid by use has a "Monthly" window with `spent` and `limit` in `currency`
   (`$0.22 of $300` is `spent: 0.22, limit: 300`); it switches away at 100%
@@ -73,8 +79,10 @@ How to carry it out:
 
 1. Find the account. "This account" or "my current account" is the selected
    one: `active: true` (for Claude, `claude_code: true` is the one Claude Code
-   is signed in with). "My Outlook account" matches the email. If two
-   accounts could match, ask which one; never pick one at random.
+   is signed in with). "My Outlook account" matches the email. "My work
+   account" may match an employer's domain or an Enterprise or Team `plan`
+   rather than the word "work". If two accounts could match, or you are
+   inferring, ask which one; never pick one at random.
 2. "Reaches 10%" and "keep 10%" both mean 10% **left**. Only when the user
    clearly speaks of usage spent ("used", "burned", "after 30%") turn it
    around: limit = 100 - spent. If you cannot tell, ask in one short question:
@@ -95,6 +103,8 @@ How to carry it out:
    - Limits watch the weekly or monthly window, not the 5-hour session or a
      model's own window. An account with neither cannot have a limit that
      does anything; `switcher accounts --json` shows its windows.
+   - On a money window (an Enterprise or Team seat) the limit is a share
+     of the dollar limit: keeping 15% of $300 switches away at $45 left.
    - A limit works whether or not `auto_switch_claude` is on; that setting
      is about accounts that run out completely.
    - If the user switches to an account at its limit themselves, Switcher
@@ -134,7 +144,10 @@ the user says the subscription ends then.
 | Keep an account but stop using it (hidden from the menu bar, not checked) | `switcher inactive <account> [on\|off] --json` |
 | Spend a Fable reset by itself at Fable's / the weekly / either limit (Claude) | `switcher fable-reset <account> [fable\|weekly\|both\|off] --json` |
 | Day a canceled subscription ends (used first until then) | `switcher ends <account> [YYYY-MM-DD\|off] --json` |
+| Spend banked resets by itself: always, never, or as the global setting | `switcher auto-reset <account> [on\|off\|global] --json` |
 | Refresh usage now | `switcher refresh [account] --json` |
+| Tokens and cost by model, provider and computer | `switcher insights [--range 7\|30\|90\|365\|all] --json` |
+| Pace, when accounts run out, next resets, recent switches and limits | `switcher forecast [--days 1\|7\|30] [--burn 1\|3\|6\|24] --json` |
 | How busy each of the user's computers is, and the busiest reading | `switcher load --json` |
 | One computer's load | `switcher load <computer> --json` |
 | What is using a computer, by app (processor, memory, graphics) | `switcher load <computer> --apps --json` |
@@ -144,14 +157,27 @@ the user says the subscription ends then.
 | Install this skill on this computer and its host | `switcher skill install --on both --json` |
 | Spend a banked reset (Codex, Claude), only when asked | `switcher reset <account> [--kind fable\|weekly] --yes --json` |
 | Settings | `switcher settings --json`, `switcher settings set auto_switch_claude=false --json` |
+| Provider order in the dashboard and menu bar; hide or show one | `switcher providers [order <p>...\|hide <p>\|show <p>] --json` |
+| How Antigravity's quota is read (agy, or Google sign-in) | `switcher antigravity [local on\|off\|sync\|dismiss\|mode local\|oauth] --json` |
+| Keep this Mac awake (macOS) | `switcher awake [on [2h\|18:30]\|off] [--display-sleep on\|off] [--lid on\|off] [--battery N] --json` |
+| Every account lists every Claude Code session in Claude Desktop (quits and reopens it) | `switcher desktop sync --yes --json` |
+| Codex setup: status, connect, undo, test, select Switcher again, remove an old setup | `switcher setup [codex [--undo\|--test\|--reselect\|--remove-legacy]] --json` |
+| Is a newer Switcher out; install it (restarts Switcher) | `switcher update [check\|install --yes] --json` |
+| Stop Switcher (routing stops until it starts) | `switcher quit --yes --json` |
 | Sign in a new account (opens a browser) | `switcher login <provider>` |
+| Add an API-key account (key on stdin keeps it out of history) | `switcher add-key <provider> --json` |
+| Remove an account, only when asked | `switcher remove <account> --yes --json` |
+| Hand every tool back to its provider (before removing Switcher), only when asked; or set it up again | `switcher hand-back [on --yes\|off] --json` |
+| Start Switcher at login (Linux; on a Mac, the menu's Start at login) | `switcher autostart [on\|off] --json` |
+| Put the `switcher` command on the PATH | `switcher install-cli --json` |
 | Open the dashboard | `switcher open` |
 | Help for one command | `switcher help <command>` |
 
 Settings keys: `auto_switch_claude` (move Claude off an account that runs
 out, default on), `auto_use_reset` (spend a Codex banked reset automatically
 before falling back to a Free account or one at its usage limit; a Claude
-account spends its resets on its own only when turned on in its ⋯ menu), `menu_usage_bars`,
+account spends its resets on its own only with `switcher auto-reset <account>
+on`), `menu_usage_bars`,
 `reset_notifications`, `compact_accounts`, `merge_accounts`,
 `antigravity_other_models` (show Antigravity's Claude & GPT quota).
 
@@ -161,8 +187,40 @@ account spends its resets on its own only when turned on in its ⋯ menu), `menu
   account in percent left, with when it resets (`resets_at`).
 - "Which account am I on?" The account with `active: true` per provider; for
   Claude also say which one Claude Code uses (`claude_code: true`).
-- "Why did it switch?" An account ran out, or reached its usage limit
-  (`at_limit: true`). Show the limits with `switcher accounts --json`.
+- "Why did it switch?" An account ran out, reached its usage limit
+  (`at_limit: true`), or Switcher used up an ending subscription first
+  (`end_date`). `switcher forecast --days 30 --json` lists what happened
+  under `events`, newest first (the default 7 days may hold none): `kind`
+  `switch` (from `name` to `to_name`, for `provider`), `limit` (a window
+  reached 100% used), `refused` (the provider refused a request for its
+  limit), `reset` (a window started again on time), `early_reset` (it
+  started again before its time: a banked reset, or the provider's own);
+  `t` is Unix seconds. A switch carries no reason: match it with a `limit`
+  or `refused` event of the account it left at about the same time, or
+  its `end_date`, and say when you are inferring.
+- "Will I run out before it resets?", "How fast am I burning?" `switcher
+  forecast --json` adds each provider's window across its accounts under
+  `pools`: `remaining` of `capacity` (100 per account), `empty_now`
+  (accounts with nothing left), `burn` (points an hour over the last `1h`,
+  `3h`, `6h`, `24h`), `first_empty` (`{t, account, name}`: the first
+  account to run out) and `pool_empty` (a Unix time: when every account
+  would be out), both at the pace of the report's `burn_hours` (3 unless
+  `--burn` says otherwise), and `next_reset` (`{t, account, name, gain}`).
+  No `first_empty` means it lasts at this pace. Per account,
+  `accounts[].windows` has `used` (percent), `resets_at`, `burn` and
+  `empty_in` (seconds until empty at that pace). Run with `--burn 24` too
+  when the last hours may not be typical.
+- "How much did I use?", "What did this cost?", "Which model do I use
+  most?" `switcher insights --range 7 --json` (or 30, 90, 365, all; the
+  default is 30). Everything is under `insights` (`stale: true` means a
+  fresh count is being made; the numbers are still good). `totals` has
+  `tokens` and `cost_usd`: what the usage would cost at API prices, not a
+  bill, so say so. Then `models`, `providers` and `devices` (computers),
+  each with `tokens`, `cost_usd` and shares; skip models with no tokens or
+  `unpriced: true` when ranking. Also `peak_day`, `peak_hour`, `sessions`,
+  `streaks`. "This week" is `compare.this_week` (the calendar week so far)
+  against `compare.last_week` (the same days of the week before);
+  "the last 7 days" is `--range 7`.
 - "Is the server busy?", "How are my machines doing?" See "Load" below.
 
 ## Load: how busy every computer is
@@ -173,8 +231,10 @@ on any of them lists them all under `machines`. Each has `id` ("self" is
 this computer, "host" the host it uses, other paired computers a hex id),
 `machine` (its name), `role` ("host" or "device"), `this` (the computer
 asking), `available`, and with a reading `cpu`, `memory` and `gpu` in
-percent, `cores`, `memory_used`/`memory_total` in bytes. No `gpu` means it
-has no graphics reading, not 0%. Without a reading, `reason` says why:
+percent, `cores`, `memory_used`/`memory_total` in bytes, `seen_at` (when
+its last reading arrived, Unix seconds) and `platform`. No `gpu` means it
+has no graphics reading; `gpu: 0` is a reading of idle graphics. The apps
+listed do not add up to all memory used: the system keeps the rest. Without a reading, `reason` says why:
 `waiting` (it has not sent one yet; it needs Switcher 1.52.0 or later),
 `offline` (no reading for over 35 seconds; `seen_at` is the last one, Unix
 seconds), `unreachable`, `update` or `unsupported`. `busiest` names the
@@ -198,7 +258,8 @@ highest reading of any computer (`machine`, `resource`: cpu, memory or gpu,
   computer (Settings → General → Load in the menu bar; `menu: true` in the
   list). With none chosen (`auto: true`) it shows the computer doing the
   work. "Show my MacBook and k12 in the menu bar" is `switcher load menu
-  macbook k12`; `switcher load menu auto` goes back to the default. Layouts:
+  macbook k12`, every computer is `switcher load menu all`, and `switcher
+  load menu auto` goes back to the default. Layouts:
   `rings` (a set of rings per computer), `rows` (one line per computer),
   `peak` (one set of rings with the highest reading of each, and where it
   is) and `auto` (rings for one computer, rows for more).
@@ -209,8 +270,19 @@ highest reading of any computer (`machine`, `resource`: cpu, memory or gpu,
 A computer can use another computer's accounts ("the host"). Then accounts,
 usage, switches and limits are the host's, and commands run on either
 computer act on the host's accounts. `switcher status --json` shows the
-pairing under `sharing`. Pairing and unpairing (`connect`, `disconnect`,
-`share`) change how the user's tools work: do them only when asked.
+pairing under `sharing`. Pairing and unpairing change how the user's tools
+work: do them only when asked.
+
+| Task | Command |
+|---|---|
+| Share this computer's accounts; a pairing code; paired computers | `switcher share [on\|off\|code\|devices] --json` |
+| Unpair a computer, only when asked | `switcher share revoke <id\|name> --yes --json` |
+| Let the user's own Tailscale devices pair without a code | `switcher share tailnet [on\|off] --json` |
+| Find computers that share, on the network and the tailnet | `switcher discover --json` |
+| Use a host's accounts (own Tailscale devices need no code) | `switcher connect <address> [--code CODE] --json` |
+| Stop using the host, only when asked | `switcher disconnect --yes --json` |
+| The Tailscale add-on, to reach the computers away from home | `switcher away [on\|off\|remove --yes] --json` |
+| Switcher on the user's phone over Tailscale; approve a phone by the code it shows | `switcher phone [on\|off\|approve <code>\|deny <id>\|revoke <id> --yes] --json` |
 
 When the host stops answering for about 30 seconds (asleep, shut down,
 off the network), the computer works with its own accounts by itself and
@@ -222,10 +294,19 @@ only if the user wants to keep working. `switcher use-host off` is the
 user choosing to work without the host (`local_only: true`): it does not go
 back by itself until `switcher use-host on`.
 
+## Not from the command line
+
+The dashboard password and network access (LAN, TLS) are changed only in
+the app's Settings, where their warnings are; tell the user where. Adding
+an account needs the user to sign in (`switcher login <provider>` opens or
+prints the sign-in page).
+
 ## Do not
 
 - Do not remove accounts, spend banked resets, hand tools back, disconnect a
   host or restart Claude Desktop unless the user asked for that exact thing.
+- Do not install updates, quit Switcher, sync Claude Desktop sessions or
+  switch Antigravity to Direct OAuth unless the user asked for that.
 - Do not log out of Claude Code (`/logout`) to switch accounts; it can revoke
   the saved login. Use `switcher use`.
 - Do not edit `~/.claude`, `~/.codex` or `~/.switcher` to switch accounts.

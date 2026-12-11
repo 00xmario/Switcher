@@ -25,3 +25,26 @@ Restart or reconfigure the user's running applications only when requested.
 Before changing Desktop routing, native credential ownership, or setup, read
 `docs/README.md` and the relevant linked contract. The pinned reference projects
 and local clone paths are documented in `docs/desktop-reference-map.md`.
+
+## Agents come first: the command line and the skill
+
+AI agents use Switcher through the `switcher` command and learn it from the
+skill, `internal/agentskill/SKILL.md`, which Switcher installs for them and
+updates with every release. Whenever a feature is added, changed or
+removed, in the same change:
+
+- Give it a `switcher` command (or change or remove the command), with
+  `--json` output that carries every field the app shows, and a test in
+  `internal/cli`.
+- Teach it in the skill: the command, what its JSON fields mean, how to
+  turn what a user says into it, and whether it needs `--yes` (anything
+  the user cannot undo, or that interrupts their work).
+- List it in `docs/cli.md`.
+
+What agents must not do (the dashboard password, network access) stays in
+the app; say so in the skill. `internal/cli/coverage_test.go` fails when a
+server route has no command and no reason in `notForAgents`, or when a
+command or setting is missing from the skill or `docs/cli.md`. Keep it
+passing by covering the feature, never by widening the list without a
+reason. After the change, try the commands against a test Switcher the way
+an agent would: read the skill, then do what a user asks.

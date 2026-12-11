@@ -83,8 +83,21 @@ func runDesktop(c *ctx, args []string) error {
 			return usagef("this quits and reopens Claude Desktop, interrupting its running work; add --yes to confirm")
 		}
 		path, done, body = "/api/desktop-relay/restart-desktop", "Claude Desktop is restarting.", map[string]bool{"confirmed": true}
+	case "sync":
+		// Copies the session pointers each account's Claude Desktop is
+		// missing, so every account lists every Claude Code session.
+		if !*yes {
+			return usagef("this quits and reopens Claude Desktop, interrupting its running work; add --yes to confirm")
+		}
+		var answer map[string]any
+		if err := c.cl.call(http.MethodPost, "/api/claude/sync", nil, &answer); err != nil {
+			return err
+		}
+		detail, _ := answer["detail"].(string)
+		c.result(answer, "Claude sessions synced. "+detail)
+		return nil
 	default:
-		return usagef("unknown action %q; use status, connect, disconnect or restart", action)
+		return usagef("unknown action %q; use status, connect, disconnect, restart or sync", action)
 	}
 	header, err := c.cl.desktopHeader()
 	if err != nil {

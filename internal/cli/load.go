@@ -28,6 +28,7 @@ the menu bar); with none chosen it shows the computer doing the work.
 
   switcher load menu                which computers the menu bar shows, and how
   switcher load menu k12 macbook    show these computers
+  switcher load menu all            show every computer
   switcher load menu auto           show the computer doing the work
   switcher load menu --layout rows  rings, rows, peak (the busiest reading
                                     only) or auto (rings for one computer,
@@ -313,6 +314,16 @@ func runLoadMenu(c *ctx, names []string, layout string) error {
 		switch {
 		case len(names) == 1 && (names[0] == "auto" || names[0] == "off"):
 			patch["machines"] = nil
+		case len(names) == 1 && names[0] == "all":
+			ids := []string{}
+			for _, m := range fleet.Machines {
+				id := m.ID
+				if m.This {
+					id = "self"
+				}
+				ids = append(ids, id)
+			}
+			patch["machines"] = ids
 		case len(names) > 0:
 			var ids []string
 			for _, name := range names {

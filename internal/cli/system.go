@@ -70,6 +70,8 @@ func runSetup(c *ctx, args []string) error {
 	fs := c.flags("setup")
 	undo := fs.Bool("undo", false, "")
 	test := fs.Bool("test", false, "")
+	reselect := fs.Bool("reselect", false, "")
+	legacy := fs.Bool("remove-legacy", false, "")
 	pos, err := c.parse(fs, args, 0, 1)
 	if err != nil {
 		return err
@@ -84,13 +86,24 @@ func runSetup(c *ctx, args []string) error {
 			path = "/api/cli-setup/codex/restore"
 		case *test:
 			path = "/api/cli-setup/codex/test"
+		case *reselect:
+			// Codex is set up but another provider is selected in its
+			// config: select Switcher's again.
+			path = "/api/cli-setup/codex/reselect"
+		case *legacy:
+			// An older Switcher's Codex setup, left beside the current one.
+			path = "/api/cli-setup/codex/remove-legacy"
 		}
 		var answer map[string]any
 		if err := c.cl.call(http.MethodPost, path, nil, &answer); err != nil {
 			return err
 		}
 		human := "Codex now uses Switcher."
-		if *undo {
+		if *reselect {
+			human = "Codex uses Switcher again."
+		} else if *legacy {
+			human = "Removed the older Switcher setup from Codex's config."
+		} else if *undo {
 			human = "Codex uses its previous provider again."
 		} else if *test {
 			// One real request through Switcher's Codex route; the Codex CLI

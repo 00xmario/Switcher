@@ -38,8 +38,13 @@ type Account struct {
 	// (Claude): "off", "fable", "weekly" or "both".
 	AutoFableReset string `json:"auto_fable_reset,omitempty"`
 	// Inactive: kept, but hidden from the menu bar and never checked or used.
-	Inactive  bool `json:"inactive,omitempty"`
-	nextReset string
+	Inactive bool `json:"inactive,omitempty"`
+	// AutoUseReset is whether Switcher spends a banked reset by itself:
+	// "on", "off" or "global" (the auto_use_reset setting decides);
+	// AutoUseResetEffective is what that comes to.
+	AutoUseReset          string `json:"auto_use_reset,omitempty"`
+	AutoUseResetEffective bool   `json:"auto_use_reset_effective,omitempty"`
+	nextReset             string
 	// loginKept: Claude Code is signed in with this account, but its requests
 	// use the selected one.
 	loginKept bool
@@ -113,12 +118,15 @@ type apiAccount struct {
 	PaidThrough    int64  `json:"paid_through"`
 	AutoFableReset string `json:"auto_fable_reset"`
 	Inactive       bool   `json:"inactive"`
+	AutoUseReset   string `json:"auto_use_reset"`
+	AutoUseResetOn bool   `json:"auto_use_reset_effective"`
 }
 
 func (a apiAccount) account() Account {
 	account := Account{ID: a.ID, Provider: a.Provider, Email: a.Email, Plan: a.Plan, Active: a.Active, ClaudeCode: a.NativeActive, loginKept: a.NativeActive && !a.NativeSwitch, Usage: []Window{},
 		UsageLimit: a.UsageLimit, AtLimit: a.AtLimit && a.UsageLimit > 0,
-		EndDate: a.EndDate, Ending: a.Ending && a.EndDate != "", PaidThrough: a.PaidThrough, AutoFableReset: a.AutoFableReset, Inactive: a.Inactive}
+		EndDate: a.EndDate, Ending: a.Ending && a.EndDate != "", PaidThrough: a.PaidThrough, AutoFableReset: a.AutoFableReset, Inactive: a.Inactive,
+		AutoUseReset: a.AutoUseReset, AutoUseResetEffective: a.AutoUseResetOn}
 	if a.Usage != nil && a.Usage.Windows != nil {
 		account.Usage = a.Usage.Windows
 	}

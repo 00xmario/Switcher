@@ -35,9 +35,12 @@ does this for you, and a source build (`make install`) is the same binary.
 | `switcher limit <account> [percent\|off]` | Keep a share of an account's weekly usage: Switcher switches away at that much left (1–95, or `off`); without a share, show the limit |
 | `switcher inactive <account> [on\|off]` | Make an account inactive instead of removing it: Switcher keeps it but leaves it out of the menu bar, forgets its usage, and never checks, selects or switches to it; `off` makes it active again; without a setting, show which it is |
 | `switcher fable-reset <account> [fable\|weekly\|both\|off]` | Let a Claude account spend a banked Fable reset by itself once Fable's limit (`fable`), the weekly limit (`weekly`) or either (`both`) is used up; `off`, the default, never; without a setting, show it |
+| `switcher auto-reset <account> [on\|off\|global]` | Whether an account spends its banked resets by itself: always (`on`), never (`off`) or as the `auto_use_reset` setting says (`global`; Codex accounts follow it, Claude accounts only when `on`) |
 | `switcher ends <account> [YYYY-MM-DD\|off]` | Tell Switcher the day an account's subscription ends: until then it uses that account first, moving its provider onto it whenever it has room unless you picked another account yourself; `off` forgets the day; without a day, show it |
 | `switcher load [computer] [--apps]` | CPU, memory and GPU load of every computer: this one, the host whose accounts it uses and the other computers paired with it, with the busiest reading; name one (by name, part of its name, id, `this` or `host`) for only that computer. `--apps` adds what is using it, by app; without a computer, this one or the host |
-| `switcher load menu [computers\|auto] [--layout L]` | Which computers the menu bar's load card shows on this computer, and as `rings`, `rows`, `peak` (the busiest reading only) or `auto`; `auto` instead of computers shows the computer doing the work |
+| `switcher load menu [computers\|auto] [--layout L]` | Which computers the menu bar's load card shows on this computer, and as `rings`, `rows`, `peak` (the busiest reading only) or `auto`; `all` shows every computer, `auto` the computer doing the work |
+| `switcher insights [--range 7\|30\|90\|365\|all] [--full]` | Tokens and their cost at API prices by model, provider and computer, the busiest day and hour, sessions, streaks, this week and month against the last; `--full` adds every day, hour and month |
+| `switcher forecast [--days 1\|7\|30] [--burn 1\|3\|6\|24] [--full]` | Each provider's accounts added up per window: what is left, how fast it goes, when the first and every account run out at that pace, the next reset, and what happened (switches, limits, resets); `--full` adds the recorded and projected points |
 | `switcher reset <account\|provider> [--kind K] --yes` | Spend a banked reset (Codex, Claude) on an account, or on a provider's active account. Claude banks kinds of reset (a Fable reset, a weekly reset): `--kind` picks one by the start of its name; without it the one Claude suggests is used |
 | `switcher share [on\|off\|code\|devices\|revoke <id> --yes]` | Share this Mac's accounts with your other Macs |
 | `switcher share tailnet [on\|off]` | Let your own Tailscale devices connect without a code, or make them use one; on for a Mac that starts sharing now, off for one that shared before |
@@ -48,11 +51,16 @@ does this for you, and a source build (`make install`) is the same binary.
 | `switcher discover` | Find sharing Switchers on your network and tailnet |
 | `switcher away [on\|off\|remove --yes]` | The Tailscale add-on for use away from home |
 | `switcher phone [on\|off\|approve <code>\|deny <id>\|revoke <id> --yes]` | Use Switcher from your phone over Tailscale; see [phone](phone.md) |
-| `switcher desktop [connect\|disconnect\|restart --yes]` | Route Claude Desktop through Switcher |
-| `switcher setup [codex [--undo\|--test]]` | CLI setup status; point Codex at Switcher, undo it, or send one test request through Switcher's Codex route |
+| `switcher desktop [connect\|disconnect\|restart --yes\|sync --yes]` | Route Claude Desktop through Switcher; `sync` copies the session pointers each account is missing so every account lists every Claude Code session (quits and reopens Claude Desktop, after backing up its indexes) |
+| `switcher setup [codex [--undo\|--test\|--reselect\|--remove-legacy]]` | CLI setup status; point Codex at Switcher, undo it, send one test request through Switcher's Codex route, select Switcher again after another provider was picked in Codex's config, or remove an older Switcher's setup |
 | `switcher hand-back [on --yes\|off]` | Hand every tool back to its provider before removing Switcher (Codex config, Claude Desktop settings, sharing, logins), or set everything up again |
 | `switcher settings [set key=value ...]` | Display, banked-reset and automatic Claude switching (`auto_switch_claude`) settings |
+| `switcher providers [order <p>...\|hide <p>\|show <p>]` | The order of the providers in the dashboard and menu bar (those named first, the rest after), and which are hidden there; a hidden provider keeps working |
+| `switcher antigravity [local on\|off\|sync\|dismiss\|mode local\|oauth --yes]` | How Antigravity's quota is read: Safe local through `agy` (on, off, read now, stop offering the card) or Direct OAuth |
+| `switcher awake [on [2h\|18:30]\|off] [--display-sleep on\|off] [--lid on\|off] [--battery N]` | macOS: keep the Mac awake until turned off, for a while or until a time; let the screen sleep, run with the lid closed, stop on battery at N% |
 | `switcher start` | Start Switcher in the background if it is not running |
+| `switcher update [check\|install --yes]` | Whether a newer Switcher is out; `check` asks now, `install --yes` installs it and restarts Switcher |
+| `switcher quit --yes` | Stop Switcher; routing stops until it starts again |
 | `switcher autostart [on\|off]` | Linux: start Switcher at login (systemd user service and the tray) |
 | `switcher tray` | Linux: the tray icon |
 | `switcher open` | Open the dashboard |

@@ -125,12 +125,17 @@ func TestLoadShowsEveryComputer(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "Menu bar: Studio, Mario's MacBook Air, as one row per computer") {
 		t.Fatalf("menu: %d %q", code, out)
 	}
+	code, out, _ = run(t, url, "", "load", "menu", "all")
+	if code != 0 || !strings.Contains(out, "Menu bar: Studio, k12, Mario's MacBook Air, Mac mini, as one row per computer") {
+		t.Fatalf("menu all: %d %q", code, out)
+	}
 	code, out, _ = run(t, url, "", "load", "menu", "auto", "--json")
 	if code != 0 || !strings.Contains(out, `"auto":true`) {
 		t.Fatalf("menu auto: %d %q", code, out)
 	}
 	got := patches()
-	if len(got) != 2 || got[0] != `{"menu_load":{"layout":"rows","machines":["a1b2c3d4e5","self"]}}` || got[1] != `{"menu_load":{"machines":null}}` {
+	if len(got) != 3 || got[0] != `{"menu_load":{"layout":"rows","machines":["a1b2c3d4e5","self"]}}` ||
+		got[1] != `{"menu_load":{"machines":["self","host","a1b2c3d4e5","ffee0011"]}}` || got[2] != `{"menu_load":{"machines":null}}` {
 		t.Fatalf("patches: %q", got)
 	}
 	if code, _, _ := run(t, url, "", "load", "menu", "--layout", "grid"); code != 2 {
