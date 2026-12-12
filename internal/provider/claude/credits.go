@@ -6,7 +6,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -24,10 +23,14 @@ const (
 	// creditsMissingTTL is how long an organization that has no prepaid
 	// balance (Claude answered 403 or 404) is left alone.
 	creditsMissingTTL = 6 * time.Hour
+	// creditsStaleAfter is how long a balance outlives failed checks before
+	// it is dropped rather than shown as current.
+	creditsStaleAfter = time.Hour
 )
 
 type creditsEntry struct {
-	at      time.Time
+	at      time.Time // last check, successful or not
+	fetched time.Time // when credits was last read from Claude
 	ttl     time.Duration
 	token   string
 	credits *provider.Credits
@@ -71,7 +74,7 @@ func (p *Provider) credits(ctx context.Context, a store.Account, extra *claudeEx
 		return nil
 	}
 	if out == nil {
-		out = &provider.Credits{Currency: strings.ToUpper(extra.Currency)}
+		out = &provider.Credits{Currency: currencyCode(extra.Currency)}
 	}
 	if extraOn {
 		if extra.UsedCredits != nil {
@@ -82,7 +85,7 @@ func (p *Provider) credits(ctx context.Context, a store.Account, extra *claudeEx
 			out.MonthLimit = *extra.MonthlyLimit / 100
 		}
 		if out.Currency == "" {
-			out.Currency = strings.ToUpper(extra.Currency)
+			out.Currency = currencyCode(extra.Currency)
 		}
 	}
 	if out.Currency == "" {
@@ -104,18 +107,19 @@ func (p *Provider) prepaid(ctx context.Context, a store.Account) *provider.Credi
 		return entry.credits
 	}
 	credits, missing, err := p.fetchPrepaid(ctx, a)
-	ttl := creditsTTL
+	now := time.Now()
+	ttl, fetched := creditsTTL, now
 	switch {
 	case missing:
 		ttl = creditsMissingTTL
-	case err != nil && ok && entry.token == a.Token.AccessToken:
-		credits = entry.credits
+	case err != nil && ok && entry.token == a.Token.AccessToken && now.Sub(entry.fetched) < creditsStaleAfter:
+		credits, fetched = entry.credits, entry.fetched
 	}
 	p.mu.Lock()
 	if p.prepaidCache == nil {
 		p.prepaidCache = map[string]creditsEntry{}
 	}
-	p.prepaidCache[a.ID] = creditsEntry{at: time.Now(), ttl: ttl, token: a.Token.AccessToken, credits: credits}
+	p.prepaidCache[a.ID] = creditsEntry{at: now, fetched: fetched, ttl: ttl, token: a.Token.AccessToken, credits: credits}
 	p.mu.Unlock()
 	return credits
 }
@@ -124,12 +128,12 @@ func (p *Provider) prepaid(ctx context.Context, a store.Account) *provider.Credi
 // has none to ask about.
 func (p *Provider) fetchPrepaid(ctx context.Context, a store.Account) (*provider.Credits, bool, error) {
 	org := organizationOf(a)
-	if org == "" {
+	if !validOrganization(org) {
 		return nil, true, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, claudeAPIBase+"/api/oauth/organizations/"+url.PathEscape(org)+"/prepaid/credits", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, claudeAPIBase+"/api/oauth/organizations/"+org+"/prepaid/credits", nil)
 	if err != nil {
 		return nil, false, err
 	}
@@ -163,7 +167,7 @@ func parsePrepaid(raw []byte, now time.Time) (*provider.Credits, error) {
 		return nil, err
 	}
 	exp := 2
-	minor, currency := r.Amount, strings.ToUpper(r.Currency)
+	minor, currency := r.Amount, currencyCode(r.Currency)
 	if r.Balance != nil {
 		for _, m := range []*claudeMoney{r.Balance.Money, r.Balance.Credits} {
 			if m == nil || m.AmountMinor == nil {
@@ -176,7 +180,7 @@ func parsePrepaid(raw []byte, now time.Time) (*provider.Credits, error) {
 				minor = m.AmountMinor
 			}
 			if currency == "" {
-				currency = strings.ToUpper(m.Currency)
+				currency = currencyCode(m.Currency)
 			}
 			break
 		}
@@ -227,4 +231,39 @@ func organizationOf(a store.Account) string {
 	}
 	_ = json.Unmarshal(a.ClaudeCode.OAuthAccount, &identity)
 	return strings.TrimSpace(identity.OrganizationUUID)
+}
+
+// validOrganization says org looks like the UUID Claude gives, so nothing
+// else can reach the request path.
+func validOrganization(org string) bool {
+	if len(org) != 36 {
+		return false
+	}
+	for i, c := range org {
+		switch {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if c != '-' {
+				return false
+			}
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'f', c >= 'A' && c <= 'F':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// currencyCode is an ISO 4217 code such as USD, or "" for anything else, so
+// an odd value never reaches a terminal or the menu bar.
+func currencyCode(s string) string {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	if len(s) != 3 {
+		return ""
+	}
+	for _, c := range s {
+		if c < 'A' || c > 'Z' {
+			return ""
+		}
+	}
+	return s
 }

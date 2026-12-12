@@ -25,7 +25,7 @@ func TestUsageReadsUsageCredits(t *testing.T) {
 		case "/api/oauth/usage":
 			body = `{"five_hour":{"utilization":20,"resets_at":"2030-01-01T00:00:00Z"},"seven_day":{"utilization":40,"resets_at":"2030-01-05T00:00:00Z"},
 				"extra_usage":{"is_enabled":true,"monthly_limit":5000,"used_credits":1240,"utilization":24.8,"currency":"usd"}}`
-		case "/api/oauth/organizations/org-1/prepaid/credits":
+		case "/api/oauth/organizations/0b6c1f2e-3a4d-4e5f-8a9b-0c1d2e3f4a5b/prepaid/credits":
 			prepaid++
 			if req.Header.Get("Authorization") != "Bearer fixture-access" {
 				t.Fatalf("prepaid credits asked without the account's token")
@@ -39,7 +39,7 @@ func TestUsageReadsUsageCredits(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
-	identity, _ := json.Marshal(map[string]string{"organizationUuid": "org-1"})
+	identity, _ := json.Marshal(map[string]string{"organizationUuid": "0b6c1f2e-3a4d-4e5f-8a9b-0c1d2e3f4a5b"})
 	acc := store.Account{ID: "c", Provider: "claude", Plan: "max", Token: store.Token{AccessToken: "fixture-access"}, ClaudeCode: &store.ClaudeCodeLogin{OAuthAccount: identity}}
 	p := New()
 	u, err := p.Usage(context.Background(), acc)
@@ -81,7 +81,7 @@ func TestUsageWithoutUsageCredits(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(
 			`{"five_hour":{"utilization":20},"extra_usage":{"is_enabled":false}}`))}, nil
 	})}
-	identity, _ := json.Marshal(map[string]string{"organizationUuid": "org-1"})
+	identity, _ := json.Marshal(map[string]string{"organizationUuid": "0b6c1f2e-3a4d-4e5f-8a9b-0c1d2e3f4a5b"})
 	acc := store.Account{ID: "c", Provider: "claude", Plan: "pro", Token: store.Token{AccessToken: "fixture-access"}, ClaudeCode: &store.ClaudeCodeLogin{OAuthAccount: identity}}
 	p := New()
 	for range 2 {
@@ -104,5 +104,60 @@ func TestParsePrepaid(t *testing.T) {
 	}
 	if _, err := parsePrepaid([]byte(`[1,2]`), time.Now()); err == nil {
 		t.Fatal("a list read as a balance")
+	}
+}
+
+// Only a UUID is put in the request path, and only an ISO currency code is
+// passed on.
+func TestCreditsInputsAreChecked(t *testing.T) {
+	for org, want := range map[string]bool{
+		"0b6c1f2e-3a4d-4e5f-8a9b-0c1d2e3f4a5b":  true,
+		"..":                                    false,
+		"../../v1/x-3a4d-4e5f-8a9b-0c1d2e3f4a5": false,
+		"0b6c1f2e/3a4d-4e5f-8a9b-0c1d2e3f4a5b":  false,
+		"":                                      false,
+	} {
+		if validOrganization(org) != want {
+			t.Errorf("validOrganization(%q) = %v", org, !want)
+		}
+	}
+	for in, want := range map[string]string{"usd": "USD", " EUR ": "EUR", "US$": "", "\x1b[31": "", "DOLLARS": ""} {
+		if got := currencyCode(in); got != want {
+			t.Errorf("currencyCode(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A failed check keeps the last balance for a while, then drops it rather
+// than showing an old balance as current.
+func TestPrepaidFailureKeepsThenDropsTheBalance(t *testing.T) {
+	failing := false
+	old := http.DefaultClient
+	t.Cleanup(func() { http.DefaultClient = old })
+	http.DefaultClient = &http.Client{Transport: testTransport(func(req *http.Request) (*http.Response, error) {
+		if failing {
+			return &http.Response{StatusCode: 500, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"amount":1000,"currency":"USD"}`))}, nil
+	})}
+	identity, _ := json.Marshal(map[string]string{"organizationUuid": "0b6c1f2e-3a4d-4e5f-8a9b-0c1d2e3f4a5b"})
+	acc := store.Account{ID: "c", Provider: "claude", Token: store.Token{AccessToken: "fixture-access"}, ClaudeCode: &store.ClaudeCodeLogin{OAuthAccount: identity}}
+	p := New()
+	if c := p.prepaid(context.Background(), acc); c == nil || c.Balance != 10 {
+		t.Fatalf("first read = %+v", c)
+	}
+	failing = true
+	age := func(d time.Duration) {
+		e := p.prepaidCache["c"]
+		e.at, e.fetched = e.at.Add(-d), e.fetched.Add(-d)
+		p.prepaidCache["c"] = e
+	}
+	age(creditsTTL)
+	if c := p.prepaid(context.Background(), acc); c == nil || c.Balance != 10 {
+		t.Fatalf("a failed check lost the balance: %+v", c)
+	}
+	age(creditsStaleAfter)
+	if c := p.prepaid(context.Background(), acc); c != nil {
+		t.Fatalf("a stale balance stayed: %+v", c)
 	}
 }

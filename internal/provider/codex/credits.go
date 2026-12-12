@@ -31,8 +31,13 @@ const topUpURL = "https://chatgpt.com/backend-api/subscriptions/auto_top_up/sett
 // when the user changes them, so one request per half hour is plenty.
 const topUpTTL = 30 * time.Minute
 
+// topUpStaleAfter is how long a setting outlives failed checks before it
+// is dropped rather than shown as current.
+const topUpStaleAfter = 2 * time.Hour
+
 type topUpEntry struct {
-	at       time.Time
+	at       time.Time // last check, successful or not
+	fetched  time.Time // when settings was last read
 	token    string
 	settings *topUpSettings
 }
@@ -82,14 +87,16 @@ func (p *Provider) topUp(ctx context.Context, a store.Account) *topUpSettings {
 		return entry.settings
 	}
 	settings := p.fetchTopUp(ctx, a)
-	if settings == nil && ok && entry.token == a.Token.AccessToken {
-		settings = entry.settings // keep the last known setting through a failed check
+	now := time.Now()
+	fetched := now
+	if settings == nil && ok && entry.token == a.Token.AccessToken && entry.settings != nil && now.Sub(entry.fetched) < topUpStaleAfter {
+		settings, fetched = entry.settings, entry.fetched // keep the last known setting through a failed check
 	}
 	p.mu.Lock()
 	if p.topUps == nil {
 		p.topUps = map[string]topUpEntry{}
 	}
-	p.topUps[a.ID] = topUpEntry{at: time.Now(), token: a.Token.AccessToken, settings: settings}
+	p.topUps[a.ID] = topUpEntry{at: now, fetched: fetched, token: a.Token.AccessToken, settings: settings}
 	p.mu.Unlock()
 	return settings
 }
