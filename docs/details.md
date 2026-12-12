@@ -225,6 +225,14 @@ required; OpenCode Go uses its own API key.
   shows a compact remaining-quota bar beside each percentage by default;
   turn it off in Settings if you prefer text only. Hover a future reset
   countdown for the exact provider-reported time in your local time zone.
+- **Prepaid credits**: an account with a prepaid balance shows a Credits
+  row under its windows: Codex credits from the same usage check, and
+  Claude's usage credits (what extra usage spends beyond Pro or Max) from the
+  organization's balance, asked at most every ten minutes. It says whether
+  the balance reloads by itself, for Claude this month's extra usage against
+  its cap, and the part that expires first. Codex's auto-reload setting is
+  asked every half hour. Switcher still treats an account as out of usage by
+  its windows, so it moves on before the credits are spent.
 - **Account health**: see when quota data was last current, when it has gone
   stale for five minutes, or when a rejected refresh credential needs a
   relogin. Recheck one account without waiting on the page or switching it.

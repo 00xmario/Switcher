@@ -88,6 +88,7 @@ verify-common:
 	node web/settings-visuals_test.mjs
 	node --check web/account-cards.js
 	node web/account-cards_test.mjs
+	node web/app_credits_test.mjs
 	node --check web/phone.js
 	node web/phone_test.mjs
 	node --check web/phone-views.js

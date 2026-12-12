@@ -71,9 +71,39 @@ type Usage struct {
 	// Plan is current upstream account metadata from the same usage response.
 	// Empty means not reported, never an inferred free or paid subscription.
 	Plan string `json:"plan,omitempty"`
+	// Credits is the account's prepaid balance, when the provider reports
+	// one: what it spends once the plan's windows run out.
+	Credits *Credits `json:"credits,omitempty"`
 	// Refused means the provider said in the same response that it refuses
 	// requests now, whatever the windows show.
 	Refused bool `json:"-"`
+}
+
+// Credits is a prepaid balance an account spends beyond its plan: Codex
+// credits, counted in credits, or Claude's usage credits (extra usage), in
+// money. Fields a provider does not report stay empty, never guessed.
+type Credits struct {
+	// Balance is what is left: credits when Currency is empty, otherwise an
+	// amount in Currency (an ISO code such as "USD").
+	Balance  float64 `json:"balance"`
+	Currency string  `json:"currency,omitempty"`
+	// Unlimited says the account's credits have no balance to run out of.
+	Unlimited bool `json:"unlimited,omitempty"`
+	// AutoReload says whether the balance tops itself up; nil when not
+	// known. With it on, it reloads to ReloadTo once it falls to ReloadBelow
+	// (either may be 0 when not reported).
+	AutoReload  *bool   `json:"auto_reload,omitempty"`
+	ReloadBelow float64 `json:"reload_below,omitempty"`
+	ReloadTo    float64 `json:"reload_to,omitempty"`
+	// ExpiresAt is when the part of the balance that expires first does,
+	// and Expiring how much of it that is; 0 when nothing expires.
+	ExpiresAt int64   `json:"expires_at,omitempty"`
+	Expiring  float64 `json:"expiring,omitempty"`
+	// MonthSpent is how much of the balance was spent this month, and
+	// MonthLimit the most that may be (0 for none), where the provider caps
+	// it (Claude's monthly extra usage limit on Pro and Max).
+	MonthSpent *float64 `json:"month_spent,omitempty"`
+	MonthLimit float64  `json:"month_limit,omitempty"`
 }
 
 // ErrUsageUnavailable reports that usage could not be determined.

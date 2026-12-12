@@ -116,3 +116,21 @@ test('money windows put the month\'s spend on the line', () => {
   assert.equal(moneyShort(300), '$300');
   assert.equal(moneyShort(undefined), '');
 });
+
+test('a prepaid balance is one more usage line: Codex credits, Claude usage credits in money', () => {
+  const codex = { id: 'codex-a', provider: 'codex', email: 'c@example.com', active: true,
+    usage: { windows: [{ label: 'Session', used_percent: 100, resets_at: now + 3600 }], credits: { balance: 58672.4, auto_reload: false } } };
+  const html = accountHTML(codex, now);
+  assert.match(html, /<span class="line-label">Credits:<\/span>/);
+  assert.match(html, /<span class="line-value">58,672 left<\/span>/);
+  assert.match(html, /<span class="line-reset">auto-reload off<\/span>/);
+  assert.match(html, /class="bar is-blank"/, 'a balance with no cap has no bar to fill');
+  const max = { ...claude, usage: { ...claude.usage, credits: { balance: 197.86, currency: 'USD', auto_reload: true, month_spent: 12.4, month_limit: 50 } } };
+  const capped = accountHTML(max, now);
+  assert.match(capped, /\$197\.86 left/);
+  assert.match(capped, /<i style="width:75%"><\/i>/, 'the bar is what is left of the month\'s cap');
+  assert.match(capped, /title="Credits: \$197\.86 · auto-reload on · \$12\.40 of \$50 this month"/);
+  // Credits alone still show, instead of "No usage reported yet".
+  assert.match(accountHTML({ ...codex, usage: { windows: [], credits: { unlimited: true } } }, now), /unlimited<\/span>/);
+  assert.doesNotMatch(accountHTML(claude, now), /Credits:/);
+});

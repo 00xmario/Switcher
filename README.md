@@ -152,8 +152,8 @@ Signing in works over SSH too. Everything is in the
 
 | Provider | What Switcher does |
 |---|---|
-| **Claude** | Switches Claude Code's login and the proxy, by itself when an account runs out; banked resets; Claude Desktop |
-| **Codex** | Proxy for the Codex CLI, one-command setup, banked resets |
+| **Claude** | Switches Claude Code's login and the proxy, by itself when an account runs out; banked resets; usage credits; Claude Desktop |
+| **Codex** | Proxy for the Codex CLI, one-command setup, banked resets, credits |
 | **Antigravity** | Gemini and Claude & GPT quotas; signs agy and the app in to the account you pick, never by itself |
 | **Grok Build**, **OpenCode Go** | Proxy |
 | **Gemini**, **GitHub Copilot** | Accounts and usage |

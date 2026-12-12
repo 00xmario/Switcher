@@ -3220,3 +3220,9 @@ button.ins-share svg { width: 16px; height: 16px; }
   .qrow, .quota-grid .qrow { grid-template-columns: var(--label-w, 96px) var(--pct-w, 112px) minmax(0, 1fr) 100px; }
 }
 .qrow .win-pct { white-space: nowrap; }
+
+/* Credits: a prepaid balance under the windows. No bar unless a monthly cap
+   bounds it; whether it reloads sits where a window's reset would. */
+.qrow.is-credits > .reset-badge { font-size: 12px; overflow: visible; }
+.qrow.is-credits .win-bar:empty { visibility: hidden; }
+.compact-window.is-credits .compact-window-head { flex-wrap: wrap; }

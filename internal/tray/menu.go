@@ -262,7 +262,51 @@ func accountItems(a Account, handedBack, bars bool, now time.Time) []Item {
 	if len(windows) == 0 {
 		note("No usage reported yet")
 	}
+	if a.Usage != nil && a.Usage.Credits != nil {
+		note(creditsLine(*a.Usage.Credits))
+	}
 	return items
+}
+
+// creditsLine is an account's prepaid balance, the way the dashboard shows
+// it: "Credits: 58,672 · auto-reload off", or for Claude "Credits: $197.86
+// · $12.40 of $50 this month".
+func creditsLine(c Credits) string {
+	line := "Credits: "
+	switch {
+	case c.Unlimited:
+		line += "unlimited"
+	case c.Currency == "":
+		line += count(c.Balance)
+	default:
+		// A balance keeps its cents, as Claude's settings show it.
+		cents := int64(math.Round(max(0, c.Balance) * 100))
+		line += money(float64(cents/100), c.Currency) + fmt.Sprintf(".%02d", cents%100)
+	}
+	if c.AutoReload != nil {
+		if *c.AutoReload {
+			line += " · auto-reload on"
+		} else {
+			line += " · auto-reload off"
+		}
+	}
+	if c.Currency != "" && c.MonthSpent != nil {
+		if c.MonthLimit > 0 {
+			line += " · " + money(*c.MonthSpent, c.Currency) + " of " + money(c.MonthLimit, c.Currency) + " this month"
+		} else if *c.MonthSpent > 0 {
+			line += " · " + money(*c.MonthSpent, c.Currency) + " this month"
+		}
+	}
+	return line
+}
+
+// count writes a whole number with thousands separators: 58,672.
+func count(v float64) string {
+	whole := fmt.Sprintf("%d", int64(math.Round(max(0, v))))
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	return whole
 }
 
 // limitChoices are the usage limits the tray offers, as in the dashboard.

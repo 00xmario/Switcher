@@ -52,9 +52,11 @@ type Provider struct {
 	resetsWait map[string]time.Time
 	// usageWait is when an account's usage may be asked again after Claude
 	// refused it (429), by ParseRateLimit; the poll keeps its own pause.
-	usageWait   map[string]time.Time
-	Native      *claudecode.Manager
-	nativeError error
+	usageWait map[string]time.Time
+	// prepaidCache keeps each account's usage credits (credits.go).
+	prepaidCache map[string]creditsEntry
+	Native       *claudecode.Manager
+	nativeError  error
 }
 
 // usageBackoff is how long ParseRateLimit waits before asking an account's
@@ -397,9 +399,18 @@ func (p *Provider) Usage(ctx context.Context, a store.Account) (provider.Usage, 
 	if len(usage.Windows) == 0 && !spendFound && organizationSeat(a.Plan) {
 		if again, err := p.fetchUsage(ctx, a, false); err == nil {
 			if u, _, err := p.parseUsage(a, again, false); err == nil {
-				usage = u
+				usage, raw = u, again
 			}
 		}
+	}
+	// A seat paid by use already shows its spend as its Monthly window; any
+	// other account may have usage credits beyond its plan.
+	if !organizationSeat(a.Plan) {
+		var extra struct {
+			ExtraUsage *claudeExtraUsage `json:"extra_usage"`
+		}
+		_ = json.Unmarshal(raw, &extra)
+		usage.Credits = p.credits(ctx, a, extra.ExtraUsage)
 	}
 	return usage, nil
 }

@@ -11,6 +11,7 @@ import { createInsightsPage } from './insights.js';
 import { switcherMark, playMark } from './brand.js';
 import { mergeInstallProgress, installProgressHTML, paintInstallProgress } from './update-progress.js';
 import { createLiveState } from './live-state.js';
+import { creditsBalance, creditsDetail } from './account-cards.js';
 import { SECTIONS, navHTML, sectionHeadHTML, accountLayout, LAYOUTS, layoutChooserHTML, menuPreviewHTML, ladderHTML, bankedResetsRulesHTML, reserveVisualHTML, accountModesVisualHTML, antigravityModeHTML, securityHeroHTML } from './settings-visuals.js';
 
 // The load page: every computer's load, and what is using the one picked.
@@ -739,9 +740,11 @@ function labelWidth(labels, amounts = []) {
 // valueWidth sizes the percent column: 112px, or wide enough for a
 // no-limit seat's spend ("$12.50 spent") in the big figure's size, so the
 // amount never runs into its word.
-function valueWidth(windows) {
+function valueWidth(windows, credits) {
   const longest = Math.max(0, ...windows.filter(w => w.uncapped).map(w => moneyText(w.spent || 0, w.currency).length));
-  return `${longest ? Math.max(112, Math.ceil(longest * 16 + 48)) : 112}px`;
+  // A balance: the figure in the big size, then "credits" or "left" small.
+  const balance = credits ? creditsBalance(credits).length * 16 + (credits.unlimited ? 0 : credits.currency ? 34 : 56) : 0;
+  return `${Math.max(112, longest ? Math.ceil(longest * 16 + 48) : 0, Math.ceil(balance))}px`;
 }
 
 // moneyLine is a money window's "$0.22 of $300", or '' for other windows.
@@ -750,13 +753,46 @@ function moneyLine(win) {
   return win.limit > 0 ? `${moneyText(win.spent || 0, win.currency)} of ${moneyText(win.limit, win.currency)}` : '';
 }
 
+// creditsRowHTML is an account's prepaid balance as one more quota row:
+// "Credits", what is left (Codex credits, or Claude's usage credits in
+// money), whether it reloads, and this month's cap as a bar where there is
+// one. '' for an account with no credits.
+function creditsRowHTML(account) {
+  const c = account.usage?.credits;
+  if (!c || typeof c !== 'object') return '';
+  const color = PROVIDER_BAR_COLORS[account.provider] || 'var(--text)';
+  const [first, ...rest] = creditsDetail(c);
+  const reload = first?.startsWith('auto-reload') ? first : '';
+  const notes = reload ? rest : [first, ...rest].filter(Boolean);
+  const capped = c.currency && c.month_limit > 0 && c.month_spent != null;
+  const left = capped ? Math.round(Math.max(0, Math.min(100, 100 - c.month_spent / c.month_limit * 100))) : 0;
+  const balance = creditsBalance(c);
+  const bar = capped
+    ? `<div class="bar" role="progressbar" aria-label="This month's extra usage remaining" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${left}">${left > 0 ? `<div class="fill" style="width:${left}%"></div>` : ''}${left < 100 ? `<div class="hatch" style="width:${100 - left}%"></div>` : ''}</div>`
+    : '';
+  const title = `Prepaid credits: ${balance}${c.currency || c.unlimited ? '' : ' credits'}${[reload, ...notes].filter(Boolean).map(n => ` · ${n}`).join('')}`;
+  return `
+    <div class="qrow is-credits${notes.length ? ' is-money' : ''}" data-quota-window="Credits" style="--provider-color:${color}" title="${escapeHTML(title)}">
+      <div class="win-label">Credits${notes.length ? `<small class="win-money">${escapeHTML(notes.join(' · '))}</small>` : ''}</div>
+      <div class="win-pct"><strong>${escapeHTML(balance)}</strong>${c.unlimited ? '' : `<span>${c.currency ? 'left' : 'credits'}</span>`}</div>
+      <div class="win-bar">${bar}</div>
+      <span class="reset-badge${reload ? '' : ' is-unknown'}">${escapeHTML(reload)}</span>
+    </div>`;
+}
+
+// creditNotes is the credits row's small line, for the label column's width.
+function creditNotes(account) {
+  const c = account.usage?.credits;
+  return c ? creditsDetail(c).filter(n => !n.startsWith('auto-reload')).join(' · ') : '';
+}
+
 // quota becomes a grid: a column for Gemini and one for Claude & GPT, a row
 // per window, so the two compare at a glance in the height of one pair.
 function windowsHTML(account) {
   const windows = account.usage.windows;
   const others = windows.filter(w => String(w.label).startsWith(OTHER_MODELS_PREFIX));
   if (account.provider !== 'antigravity' || !others.length) {
-    return `<div class="windows" style="--label-w:${labelWidth(windows.map(w => w.label), windows.map(moneyLine))};--pct-w:${valueWidth(windows)}">${windows.map(w => windowHTML(w, account.provider, account.usage_limit)).join('')}</div>`;
+    return `<div class="windows" style="--label-w:${labelWidth(windows.map(w => w.label), [...windows.map(moneyLine), creditNotes(account)])};--pct-w:${valueWidth(windows, account.usage?.credits)}">${windows.map(w => windowHTML(w, account.provider, account.usage_limit)).join('')}${creditsRowHTML(account)}</div>`;
   }
   const rowName = label => {
     const bare = String(label).replace(OTHER_MODELS_PREFIX, '');
@@ -792,7 +828,7 @@ function accountHTML(account) {
     : (account.health || { condition: 'checking' });
   const plan = PLAN_NAMES[account.plan] || account.plan || '';
   let windows;
-  if (account.usage && account.usage.windows && account.usage.windows.length) {
+  if (account.usage && ((account.usage.windows && account.usage.windows.length) || account.usage.credits)) {
     windows = windowsHTML(account);
   } else if (localAGY) {
     windows = `<div class="unknown">${localSyncPending
@@ -918,6 +954,21 @@ function compactCreditsHTML(credits) {
   return `<div class="compact-credits"><h4>Banked reset expiry</h4>${rows.join('')}</div>`;
 }
 
+// compactCreditsRowHTML is the credits row of a compact card.
+function compactCreditsRowHTML(account) {
+  const c = account.usage?.credits;
+  if (!c || typeof c !== 'object') return '';
+  const detail = creditsDetail(c);
+  return `
+    <div class="compact-window is-credits" data-quota-window="Credits">
+      <div class="compact-window-head">
+        <span class="compact-window-name">Credits</span>
+        <strong>${escapeHTML(creditsBalance(c))} <span>${c.unlimited ? '' : c.currency ? 'left' : 'credits'}</span></strong>
+        ${detail.length ? `<span class="compact-reset-relative">${escapeHTML(detail.join(' · '))}</span>` : ''}
+      </div>
+    </div>`;
+}
+
 function compactAccountHTML(account) {
   const localAGY = isLocalAGY(account);
   const isActive = accountIsSelected(account);
@@ -927,8 +978,8 @@ function compactAccountHTML(account) {
   const recheckPending = localAGY ? localSyncPending : pendingRechecks.has(account.id);
   const health = recheckPending ? { condition: 'checking' } : (account.health || { condition: 'checking' });
   const plan = PLAN_NAMES[account.plan] || account.plan || (localAGY ? 'Local via agy' : 'Unknown');
-  const windows = account.usage?.windows?.length
-    ? account.usage.windows.map(w => compactWindowHTML(w, account.usage_limit)).join('')
+  const windows = account.usage?.windows?.length || account.usage?.credits
+    ? (account.usage.windows || []).map(w => compactWindowHTML(w, account.usage_limit)).join('') + compactCreditsRowHTML(account)
     : localAGY
       ? `<p class="compact-unknown">${localSyncPending
           ? 'Syncing quota via <code>agy</code>… refreshes automatically with zero Google OAuth.'
@@ -970,6 +1021,16 @@ function accountInitials(account) {
   return (parts.length > 1 ? parts[0][0] + parts[1][0] : local.slice(0, 2)).toUpperCase();
 }
 
+// creditsBadgeHTML is a prepaid balance as a badge, for the merged view,
+// whose window cards have no row for it.
+function creditsBadgeHTML(account) {
+  const c = account.usage?.credits;
+  if (!c || typeof c !== 'object') return '';
+  const balance = creditsBalance(c);
+  const title = [`Prepaid credits: ${balance}${c.currency || c.unlimited ? '' : ' credits'}`, ...creditsDetail(c)].join(' · ');
+  return `<span class="banked credits-badge" title="${escapeHTML(title)}">${escapeHTML(c.unlimited ? 'Unlimited credits' : `${balance} credits`)}</span>`;
+}
+
 // mergedAccountHTML is the one-line account row of the merged view.
 function mergedAccountHTML(account) {
   const localAGY = isLocalAGY(account);
@@ -988,7 +1049,7 @@ function mergedAccountHTML(account) {
             ${plan ? `<span>${escapeHTML(plan)}</span>` : ''}
             ${statusOf(account).cls === 'exhausted' ? '<span class="routing-warning">Out of usage</span>' : ''}
             ${limitMetaHTML(account)}${endingMetaHTML(account)}
-            ${bankedBadgeHTML(account)}
+            ${bankedBadgeHTML(account)}${creditsBadgeHTML(account)}
           </div>`)}
           ${healthLineHTML(account, health)}
         </div>

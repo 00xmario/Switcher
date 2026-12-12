@@ -79,10 +79,8 @@ type Account struct {
 	NativeSwitchAvailable bool   `json:"native_switch_available"`
 	// ExhaustedUntil is when an account that ran out of usage gets it back.
 	ExhaustedUntil float64 `json:"exhausted_until"`
-	Usage          *struct {
-		Windows []Window `json:"windows"`
-	} `json:"usage"`
-	Health *struct {
+	Usage          *Usage  `json:"usage"`
+	Health         *struct {
 		Condition string `json:"condition"`
 	} `json:"health"`
 	ResetCredits *struct {
@@ -128,6 +126,23 @@ type Window struct {
 	Limit    float64  `json:"limit"`
 	Currency string   `json:"currency"`
 	Uncapped bool     `json:"uncapped"`
+}
+
+// Usage is an account's usage windows and prepaid balance.
+type Usage struct {
+	Windows []Window `json:"windows"`
+	Credits *Credits `json:"credits"`
+}
+
+// Credits is an account's prepaid balance: Codex credits (no currency) or
+// Claude's usage credits in money.
+type Credits struct {
+	Balance    float64  `json:"balance"`
+	Currency   string   `json:"currency"`
+	Unlimited  bool     `json:"unlimited"`
+	AutoReload *bool    `json:"auto_reload"`
+	MonthSpent *float64 `json:"month_spent"`
+	MonthLimit float64  `json:"month_limit"`
 }
 
 // Awake is the keep-awake state.

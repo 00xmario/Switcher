@@ -109,6 +109,51 @@ export function windowHTML(w, now = Date.now() / 1000, rawLimit = 0) {
     </span>`;
 }
 
+// creditCount writes a credit balance as a whole number: 58,672.
+export function creditCount(n) {
+  return Math.round(Math.max(0, Number(n) || 0)).toLocaleString('en-US');
+}
+
+// creditsBalance is a prepaid balance as it reads: "58,672" Codex credits,
+// "$197.86" of Claude's usage credits, or "unlimited".
+export function creditsBalance(c) {
+  if (c.unlimited) return 'unlimited';
+  return c.currency ? moneyShort(c.balance || 0, c.currency, true) : creditCount(c.balance);
+}
+
+// creditsDetail is what else is known about a balance: whether it reloads,
+// this month's extra usage against its cap, and the next part to expire.
+export function creditsDetail(c, now = Date.now() / 1000) {
+  const parts = [];
+  if (c.auto_reload === true) parts.push('auto-reload on');
+  if (c.auto_reload === false) parts.push('auto-reload off');
+  if (c.currency && c.month_spent != null) {
+    if (c.month_limit > 0) parts.push(`${moneyShort(c.month_spent, c.currency)} of ${moneyShort(c.month_limit, c.currency)} this month`);
+    else if (c.month_spent > 0) parts.push(`${moneyShort(c.month_spent, c.currency)} this month`);
+  }
+  if (c.expires_at > now && c.expiring > 0) {
+    parts.push(`${c.currency ? moneyShort(c.expiring, c.currency) : creditCount(c.expiring)} expire in ${duration(c.expires_at - now)}`);
+  }
+  return parts;
+}
+
+// creditsHTML is an account's prepaid balance as one more usage line:
+// Codex credits, or Claude's usage credits in money. The bar shows what is
+// left of this month's cap where there is one.
+export function creditsHTML(c, now = Date.now() / 1000) {
+  if (!c || typeof c !== 'object') return '';
+  const detail = creditsDetail(c, now);
+  const capped = c.currency && c.month_limit > 0 && c.month_spent != null;
+  const left = capped ? Math.round(Math.max(0, Math.min(100, 100 - c.month_spent / c.month_limit * 100))) : 0;
+  const title = [`Credits: ${creditsBalance(c)}${c.currency || c.unlimited ? '' : ' credits'}`, ...detail].join(' · ');
+  return `<span class="line is-credits" title="${esc(title)}">
+      <span class="line-label">Credits:</span>
+      <span class="bar${capped ? '' : ' is-blank'}" aria-hidden="true">${capped ? `<i style="width:${left}%"></i>` : ''}</span>
+      <span class="line-value">${esc(creditsBalance(c))}${c.unlimited ? '' : ' left'}</span>
+      <span class="line-reset">${esc(detail[0] || '')}</span>
+    </span>`;
+}
+
 // A view says where Switcher runs, for the hints ("your Mac", "this
 // computer"), which account a card marks as in use, and whether usage lines
 // have bars. By default it is the phone's: the proxy's account, with bars.
@@ -196,8 +241,9 @@ export function accountHTML(a, now = Date.now() / 1000, view = phoneView) {
     limitOf(a) && a.at_limit !== true ? `<span class="note">Keeps ${limitOf(a)}%</span>` : '',
     endingNote(a, now),
   ].join('');
-  const usage = windows.length
-    ? `<span class="lines${bars ? '' : ' no-bars'}">${windows.map(w => windowHTML(w, now, a.usage_limit)).join('')}</span>`
+  const creditLine = creditsHTML(a.usage?.credits, now);
+  const usage = windows.length || creditLine
+    ? `<span class="lines${bars ? '' : ' no-bars'}">${windows.map(w => windowHTML(w, now, a.usage_limit)).join('')}${creditLine}</span>`
     : `<span class="note">${localAGY ? (condition === 'checking' ? 'Syncing quota via agy…' : 'No quota synced yet') : 'No usage reported yet'}</span>`;
   const body = `${title}${notes}${usage}`;
   const main = active

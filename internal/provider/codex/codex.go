@@ -43,6 +43,8 @@ const (
 type Provider struct {
 	mu       sync.Mutex
 	verifier map[string]verifierEntry
+	// topUps caches each account's auto-reload settings.
+	topUps map[string]topUpEntry
 }
 
 type verifierEntry struct {
@@ -236,6 +238,7 @@ func (p *Provider) Usage(ctx context.Context, a store.Account) (provider.Usage, 
 			Primary      *rateLimitWindow `json:"primary_window"`
 			Secondary    *rateLimitWindow `json:"secondary_window"`
 		} `json:"rate_limit"`
+		Credits *codexCredits `json:"credits"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return provider.Usage{}, fmt.Errorf("%w: decode: %v", provider.ErrUsageUnavailable, err)
@@ -253,6 +256,7 @@ func (p *Provider) Usage(ctx context.Context, a store.Account) (provider.Usage, 
 		})
 	}
 	return provider.Usage{Available: true, Windows: windows, Plan: strings.ToLower(strings.TrimSpace(parsed.PlanType)),
+		Credits: p.credits(ctx, a, parsed.Credits),
 		Refused: parsed.RateLimit.Allowed != nil && !*parsed.RateLimit.Allowed || parsed.RateLimit.LimitReached}, nil
 }
 

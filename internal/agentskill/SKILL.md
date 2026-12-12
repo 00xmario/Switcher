@@ -1,6 +1,6 @@
 ---
 name: switcher
-description: Drive the Switcher app on this computer, which holds the user's AI subscription accounts (Claude, Codex/ChatGPT, Grok, OpenCode, Antigravity, Gemini, Copilot) and routes Claude Code, Claude Desktop and Codex through the one selected per provider. Use it whenever the user talks about Switcher, switching or picking a Claude/Codex/ChatGPT account, usage or quota left, weekly limits, resets, keeping a percentage on an account, switching automatically when an account reaches some percentage, a canceled subscription to use up before it ends, banked resets, a Claude Enterprise or Team seat's monthly spend, how many tokens and dollars their AI tools used, whether they will run out before a reset, sharing accounts with another computer, or how busy their computers are (this one, the Switcher host, every paired computer) and what is using them.
+description: Drive the Switcher app on this computer, which holds the user's AI subscription accounts (Claude, Codex/ChatGPT, Grok, OpenCode, Antigravity, Gemini, Copilot) and routes Claude Code, Claude Desktop and Codex through the one selected per provider. Use it whenever the user talks about Switcher, switching or picking a Claude/Codex/ChatGPT account, usage or quota left, weekly limits, resets, keeping a percentage on an account, switching automatically when an account reaches some percentage, a canceled subscription to use up before it ends, banked resets, a Claude Enterprise or Team seat's monthly spend, how many Codex credits or Claude usage credits an account has left, how many tokens and dollars their AI tools used, whether they will run out before a reset, sharing accounts with another computer, or how busy their computers are (this one, the Switcher host, every paired computer) and what is using them.
 metadata:
   managed-by: switcher
 ---
@@ -46,6 +46,23 @@ set. You control it with the `switcher` command.
   (`$0.22 of $300` is `spent: 0.22, limit: 300`); it switches away at 100%
   like any other. `uncapped: true` means no limit is set: say what was
   spent ("$12.50 spent this month, no limit") and ignore `used_percent`.
+- Credits: an account with a prepaid balance has `credits` (in `switcher
+  accounts --json`; in `/api/state` it is `usage.credits`). Codex counts
+  credits (`balance` with no `currency`: "58,672 credits"); Claude's usage
+  credits, which extra usage spends beyond Pro or Max, are money (`balance`
+  in `currency`: "$197.86"). `unlimited: true` means no balance to run out
+  of. `auto_reload` is true or false when known (absent: unknown, say so);
+  when on, it tops up to `reload_to` once the balance falls to
+  `reload_below`. `expires_at` (Unix seconds) and `expiring` are the part
+  that expires first. For Claude, `month_spent` and `month_limit` are this
+  month's extra usage and its cap (no `month_limit`: no cap). No `credits`
+  means none. "How many credits do I have" is `switcher accounts`; answer
+  per account. The provider spends credits once the plan's windows run out,
+  but Switcher judges an account out of usage by its windows alone: it
+  still switches away at 0% left, so credits are spent only when every
+  account is out or by apps Switcher does not route (ChatGPT, claude.ai).
+  Switcher cannot buy credits or change auto-reload; that is in ChatGPT's or
+  Claude's settings.
 
 ## Usage limits: keep a share and switch automatically
 
@@ -138,7 +155,7 @@ the user says the subscription ends then.
 | Task | Command |
 |---|---|
 | Overview: accounts, usage, sharing, Claude Desktop | `switcher status --json` |
-| Accounts with usage (optionally one provider) | `switcher accounts [--provider claude] --json` |
+| Accounts with usage and credits (optionally one provider) | `switcher accounts [--provider claude] --json` |
 | Use an account now (Claude also switches Claude Code) | `switcher use <account> --json` |
 | Usage limit | `switcher limit <account> [percent\|off] --json` |
 | Keep an account but stop using it (hidden from the menu bar, not checked) | `switcher inactive <account> [on\|off] --json` |

@@ -429,3 +429,5 @@ button.row-main:active .use { background: var(--surface-2); }
 @keyframes line-infinite { from { background-position: 150% 0; } to { background-position: -150% 0; } }
 @media (prefers-reduced-motion: reduce) { .bar i.is-infinite { animation: none; } }
 .line-infinity { font-size: 1.25em; line-height: 0; vertical-align: -0.06em; }
+/* A credit balance has no window to fill unless a monthly cap bounds it. */
+.bar.is-blank { visibility: hidden; }

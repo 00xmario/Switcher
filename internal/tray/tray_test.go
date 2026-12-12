@@ -461,9 +461,7 @@ func TestProvidersMissingFromTheOrderComeLast(t *testing.T) {
 func TestMenuShapeDecidesBetweenInPlaceAndRebuild(t *testing.T) {
 	st := State{Accounts: []Account{{ID: "a", Provider: "codex", Email: "a@example.com", Active: true}}}
 	now := time.Unix(1_800_000_000, 0)
-	st.Accounts[0].Usage = &struct {
-		Windows []Window `json:"windows"`
-	}{Windows: []Window{{Label: "Weekly", UsedPercent: 10, ResetsAt: float64(now.Add(3 * time.Hour).Unix())}}}
+	st.Accounts[0].Usage = &Usage{Windows: []Window{{Label: "Weekly", UsedPercent: 10, ResetsAt: float64(now.Add(3 * time.Hour).Unix())}}}
 	before := Build(st, Status{Running: true}, now)
 	later := Build(st, Status{Running: true}, now.Add(time.Minute))
 	if titles(before) == titles(later) || !sameShape(before, later) {

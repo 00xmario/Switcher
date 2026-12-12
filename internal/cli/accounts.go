@@ -2,9 +2,11 @@ package cli
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,6 +21,9 @@ type Account struct {
 	ClaudeCode bool     `json:"claude_code,omitempty"`
 	Health     string   `json:"health,omitempty"`
 	Usage      []Window `json:"usage"`
+	// Credits is the account's prepaid balance, when it has one: Codex
+	// credits, or Claude's usage credits (extra usage) in money.
+	Credits *Credits `json:"credits,omitempty"`
 	// BankedResets counts the account's unused usage-limit resets (Codex,
 	// Claude); ResetKinds splits them by kind, such as Claude's Fable reset.
 	BankedResets int         `json:"banked_resets,omitempty"`
@@ -48,6 +53,25 @@ type Account struct {
 	// loginKept: Claude Code is signed in with this account, but its requests
 	// use the selected one.
 	loginKept bool
+}
+
+// Credits is a prepaid balance an account spends beyond its plan. Balance
+// counts credits when Currency is empty (Codex), otherwise money (Claude).
+// AutoReload is absent when not known; it tops the balance up to ReloadTo
+// once it falls to ReloadBelow. ExpiresAt (unix) is when the part that
+// expires first does, Expiring how much that is. MonthSpent and MonthLimit
+// are this month's extra usage and its cap (Claude Pro and Max).
+type Credits struct {
+	Balance     float64  `json:"balance"`
+	Currency    string   `json:"currency,omitempty"`
+	Unlimited   bool     `json:"unlimited,omitempty"`
+	AutoReload  *bool    `json:"auto_reload,omitempty"`
+	ReloadBelow float64  `json:"reload_below,omitempty"`
+	ReloadTo    float64  `json:"reload_to,omitempty"`
+	ExpiresAt   int64    `json:"expires_at,omitempty"`
+	Expiring    float64  `json:"expiring,omitempty"`
+	MonthSpent  *float64 `json:"month_spent,omitempty"`
+	MonthLimit  float64  `json:"month_limit,omitempty"`
 }
 
 // ResetKind is one kind of banked reset and how many are left. Unusable says
@@ -97,6 +121,7 @@ type apiAccount struct {
 	NativeSwitch bool   `json:"native_switch_available"`
 	Usage        *struct {
 		Windows []Window `json:"windows"`
+		Credits *Credits `json:"credits"`
 	} `json:"usage"`
 	Health *struct {
 		Condition string `json:"condition"`
@@ -129,6 +154,9 @@ func (a apiAccount) account() Account {
 		AutoUseReset: a.AutoUseReset, AutoUseResetEffective: a.AutoUseResetOn}
 	if a.Usage != nil && a.Usage.Windows != nil {
 		account.Usage = a.Usage.Windows
+	}
+	if a.Usage != nil {
+		account.Credits = a.Usage.Credits
 	}
 	if a.Health != nil {
 		account.Health = a.Health.Condition
@@ -247,6 +275,65 @@ func usageText(windows []Window) string {
 	return strings.Join(parts, "  ")
 }
 
+// creditsText is a prepaid balance: "Credits 58,672 (auto-reload off)", or
+// for Claude "Credits $197.86 ($12.40 of $50.00 this month)".
+func creditsText(c *Credits, now time.Time) string {
+	if c == nil {
+		return ""
+	}
+	text := "Credits "
+	switch {
+	case c.Unlimited:
+		text += "unlimited"
+	case c.Currency == "":
+		text += thousands(c.Balance)
+	default:
+		text += money(c.Balance, c.Currency)
+	}
+	var notes []string
+	if c.AutoReload != nil {
+		switch {
+		case *c.AutoReload && c.ReloadTo > 0 && c.ReloadBelow > 0:
+			notes = append(notes, fmt.Sprintf("auto-reload to %s below %s", creditAmount(c.ReloadTo, c.Currency), creditAmount(c.ReloadBelow, c.Currency)))
+		case *c.AutoReload:
+			notes = append(notes, "auto-reload on")
+		default:
+			notes = append(notes, "auto-reload off")
+		}
+	}
+	if c.Currency != "" && c.MonthSpent != nil {
+		if c.MonthLimit > 0 {
+			notes = append(notes, fmt.Sprintf("%s of %s this month", money(*c.MonthSpent, c.Currency), money(c.MonthLimit, c.Currency)))
+		} else {
+			notes = append(notes, money(*c.MonthSpent, c.Currency)+" this month")
+		}
+	}
+	if c.ExpiresAt > now.Unix() && c.Expiring > 0 {
+		notes = append(notes, fmt.Sprintf("%s expire %s", creditAmount(c.Expiring, c.Currency), time.Unix(c.ExpiresAt, 0).Format("Jan 2")))
+	}
+	if len(notes) > 0 {
+		text += " (" + strings.Join(notes, ", ") + ")"
+	}
+	return text
+}
+
+// creditAmount is an amount of credits or money.
+func creditAmount(v float64, currency string) string {
+	if currency == "" {
+		return thousands(v)
+	}
+	return money(v, currency)
+}
+
+// thousands writes a whole number with separators: 58,672.
+func thousands(v float64) string {
+	whole := strconv.FormatInt(int64(math.Round(max(0, v))), 10)
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	return whole
+}
+
 // money writes an amount in its currency, as $12.50 for dollars.
 func money(amount float64, currency string) string {
 	symbols := map[string]string{"": "$", "USD": "$", "EUR": "€", "GBP": "£"}
@@ -313,7 +400,7 @@ func accountTable(accounts []Account) string {
 		if plan == "" {
 			plan = a.Plan
 		}
-		row := []string{"  " + mark + " " + a.Email, plan, usageText(a.Usage)}
+		row := []string{"  " + mark + " " + a.Email, plan, strings.TrimSpace(usageText(a.Usage) + "  " + creditsText(a.Credits, time.Now()))}
 		if len(notes) > 0 {
 			row = append(row, "· "+strings.Join(notes, ", "))
 		}

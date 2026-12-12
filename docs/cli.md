@@ -24,7 +24,7 @@ does this for you, and a source build (`make install`) is the same binary.
 | Command | What it does |
 |---|---|
 | `switcher status` | Accounts with usage, sharing, Claude Desktop, Away from home |
-| `switcher accounts [--provider P]` | Accounts with their usage windows |
+| `switcher accounts [--provider P]` | Accounts with their usage windows and prepaid credits (Codex credits, Claude usage credits) |
 | `switcher use <account>` | Use an account; for Claude this also switches Claude Code's login, or with the Desktop relay the account its requests use |
 | `switcher login <provider>` | Sign in and add an account (see below) |
 | `switcher login finish <address>` | Finish a sign-in done in a browser on another device |
@@ -93,7 +93,12 @@ email. `switcher help <command>` explains one command.
   (`label`, `used_percent`, `resets_at`) and, with a usage limit,
   `usage_limit` (the share kept) and `at_limit`; with an end date,
   `end_date` (YYYY-MM-DD) and `ending` (not over yet, so it is used first);
-  for Codex, `paid_through` (Unix seconds) while that is ahead.
+  for Codex, `paid_through` (Unix seconds) while that is ahead; with a
+  prepaid balance, `credits`: `balance` (credits for Codex, money in
+  `currency` for Claude), `unlimited`, `auto_reload` (absent when unknown),
+  `reload_below`, `reload_to`, `expires_at` and `expiring` (the part that
+  expires first), and for Claude `month_spent` and `month_limit` (this
+  month's extra usage and its cap).
 - `switcher skill install` gives agents the [skill](../internal/agentskill/SKILL.md)
   that explains all of this, including how to read requests such as "keep 10%
   on this account and switch automatically".
