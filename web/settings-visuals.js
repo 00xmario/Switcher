@@ -33,7 +33,7 @@ export const SECTIONS = [
   { id: 'switching', group: 'App', title: 'Switching', sub: 'Automatic failover, banked resets, usage reserves and Claude Code.', tile: 'brand', icon: 'swap', tone: '#43dc8d' },
   { id: 'desktop', group: 'Connect', title: 'Claude Desktop', sub: 'An account per Desktop conversation.', tile: 'clay', icon: 'desktop', tone: '#e8916f' },
   { id: 'sharing', group: 'Connect', title: 'Share between Macs', sub: 'One Mac keeps the accounts; your other Macs use them.', tile: 'blue', icon: 'macs', tone: '#55a0ff' },
-  { id: 'phone', group: 'Connect', title: 'Phone', sub: 'Usage, switching and banked resets in your pocket.', tile: 'teal', icon: 'phone', tone: '#34c9a6' },
+  { id: 'phone', group: 'Connect', title: 'Phone', sub: 'Usage, credits, limits, every computer\'s load, switching and banked resets in your pocket.', tile: 'teal', icon: 'phone', tone: '#34c9a6' },
   { id: 'antigravity', group: 'Connect', title: 'Antigravity', sub: 'Where its quota comes from, and its Claude & GPT rows.', tile: 'ink', icon: 'antigravity', tone: '#a7a2f2' },
   { id: 'tools', group: 'System', title: 'Command line & tools', sub: 'The switcher command, the skill for AI agents, CLI setup and the T3 Code hub.', tile: 'graphite', icon: 'terminal', tone: '#7d8696' },
   { id: 'security', group: 'System', title: 'Privacy & security', sub: 'Who can reach this Switcher, and with what.', tile: 'indigo', icon: 'lock', tone: '#8582f5' },

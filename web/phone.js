@@ -9,14 +9,15 @@ import { switcherMark, playMark } from './brand.js';
 import * as cards from './account-cards.js';
 import { PROVIDERS, OUTCOMES, esc, resetAsk } from './account-cards.js';
 import { update as updateRings } from './load-card.js';
-import { tabsHTML, usageHTML, loadViewHTML, updateHTML, TABS, PERIODS } from './phone-views.js';
+import { tabsHTML, usageHTML, loadViewHTML, fleetLoadHTML, limitsViewHTML, updateHTML, TABS, PERIODS, LIMIT_DAYS } from './phone-views.js';
+import { pickFrom } from './load-page.js';
 
 export { duration, esc, windowHTML } from './account-cards.js';
 
 // The phone marks the proxy's account, the cards' default, and names the
 // computer running Switcher in their hints.
 export const accountHTML = (a, now) => cards.accountHTML(a, now, { place: yourMac() });
-export const stateHTML = (state, now) => cards.stateHTML(state, now, { place: yourMac(), inactive: true });
+export const stateHTML = (state, now) => cards.stateHTML(state, now, { place: yourMac(), inactive: true, limits: true });
 
 // freshness is how long ago the newest usage of the accounts shown was read:
 // a short label ("now", "3m", "2h") and the sentence it stands for.
@@ -87,6 +88,8 @@ export function messageHTML(title, text) {
 const app = {
   csrf: '', state: null, pairing: null, timer: 0, mac: '', device: '', busy: false, platform: '', paired: false,
   tab: 'accounts', tabTimer: 0, usage: { days: 30, metric: 'cost', answer: null }, load: null,
+  // The Limits tab's report, and the computer the Load tab shows.
+  limits: { days: 7, answer: null }, machine: '',
   // The version of Switcher that served this page, and a newer one the
   // server runs now: an app on the Home Screen cannot be reloaded by hand.
   pageVersion: '', newVersion: '', versionTimer: 0,
@@ -144,14 +147,15 @@ function paintFreshness() {
 function render() {
   let body;
   if (app.tab === 'usage') body = usageHTML(app.usage.answer, app.usage);
-  else if (app.tab === 'load') body = loadViewHTML(app.load, app.mac || 'This computer');
+  else if (app.tab === 'limits') body = limitsViewHTML(app.limits.answer, app.limits);
+  else if (app.tab === 'load') body = app.load?.fleet ? fleetLoadHTML(app.load.fleet, app.load.picked, app.load.apps) : loadViewHTML(app.load, app.mac || 'This computer');
   else if (app.state) body = stateHTML(app.state) + footerHTML(app.device);
   else if ($('splash') && !$('splash').classList.contains('is-gone')) {
     // The accounts are on their way: keep the loading screen up.
     return;
   } else body = '<p class="empty"><span class="spinner" aria-hidden="true"></span>Loading…</p>';
   show(tabsHTML(app.tab) + `<div class="tab-body" role="tabpanel">${body}</div>`);
-  $('refresh').hidden = app.tab === 'load';
+  $('refresh').hidden = app.tab === 'load' || app.tab === 'limits';
   paintFreshness();
 }
 
@@ -251,25 +255,65 @@ async function loadUsage() {
   if (app.tab === 'usage' && document.visibilityState === 'visible') app.tabTimer = setTimeout(loadUsage, again);
 }
 
-// loadLoad reads the load every few seconds while the Load tab is open; the
-// rings ease to each new reading instead of being drawn again.
+// loadLimits reads the Limits tab's report: each provider's accounts added
+// up, how fast they go and when they run out. It is read again each minute.
+async function loadLimits() {
+  if (app.tab !== 'limits') return;
+  clearTimeout(app.tabTimer);
+  const days = app.limits.days;
+  try {
+    const answer = await api(`/api/insights/limits?days=${days}`);
+    if (app.tab !== 'limits' || app.limits.days !== days) return;
+    app.limits.answer = answer;
+  } catch (error) {
+    if (error.status === 401 || error.status === 503) return handleError(error);
+    if (app.tab !== 'limits') return;
+    app.limits.answer = { error: error.message || 'Switcher did not answer' };
+  }
+  if (!app.busy) render();
+  if (app.tab === 'limits' && document.visibilityState === 'visible') app.tabTimer = setTimeout(loadLimits, 60000);
+}
+
+// loadLoad reads every computer's load every few seconds while the Load tab
+// is open, and what is using the one picked; the rings ease to each new
+// reading instead of being drawn again. A Switcher without the list of
+// computers answers for the one doing the work only.
 async function loadLoad() {
   if (app.tab !== 'load') return;
   clearTimeout(app.tabTimer);
   try {
-    const view = await api('/api/system/apps');
+    let next;
+    const fleet = await api('/api/system/fleet').catch(error => {
+      if (error.status === 401 || error.status === 503) throw error;
+      return null;
+    });
+    if (fleet?.machines?.length) {
+      const picked = pickFrom(fleet, app.machine);
+      const apps = await api(`/api/system/fleet/apps?id=${encodeURIComponent(picked)}`).catch(error => {
+        if (error.status === 401 || error.status === 503) throw error;
+        return null;
+      });
+      next = { fleet, picked, apps };
+    } else {
+      next = await api('/api/system/apps');
+    }
     if (app.tab !== 'load') return;
-    // Rings ease in place only while the card says the same thing around
-    // them: the same computer, reachable or not for the same reason.
-    const shape = v => v ? JSON.stringify([v.available, v.remote, v.machine, v.reason]) : '';
-    const same = shape(app.load) === shape(view);
-    app.load = view;
+    // Rings ease in place only while the page says the same thing around
+    // them: the same computers, reachable or not for the same reason.
+    const shape = v => !v ? '' : v.fleet
+      ? JSON.stringify([v.picked, v.fleet.machines.map(m => [m.id, m.available, m.reason]), v.apps?.reason, v.apps?.available])
+      : JSON.stringify([v.available, v.remote, v.machine, v.reason]);
+    const same = shape(app.load) === shape(next);
+    app.load = next;
     const root = $('view');
-    if (same && view.available && updateRings(root, view)) {
+    const rings = next.fleet ? { ...next.fleet.machines.find(m => m.id === next.picked), remote: false } : next;
+    if (same && rings?.available && updateRings(root, rings)) {
       const fresh = document.createElement('div');
-      fresh.innerHTML = loadViewHTML(view, app.mac || 'This computer');
-      const next = fresh.querySelector('.block'), current = root.querySelector('.tab-body .block');
-      if (next && current) current.replaceWith(next);
+      fresh.innerHTML = next.fleet ? fleetLoadHTML(next.fleet, next.picked, next.apps) : loadViewHTML(next, app.mac || 'This computer');
+      for (const part of ['.fleet-block', '.apps-block']) {
+        const now = fresh.querySelector(part), before = root.querySelector(`.tab-body ${part}`);
+        if (now && before) before.replaceWith(now);
+      }
     } else if (!app.busy) {
       render();
     }
@@ -291,6 +335,7 @@ function openTab(tab) {
   clearTimeout(app.tabTimer);
   if (!app.busy) render();
   if (tab === 'usage') loadUsage();
+  else if (tab === 'limits') loadLimits();
   else if (tab === 'load') loadLoad();
   else loadState();
 }
@@ -361,6 +406,9 @@ async function boot() {
   const days = Number(recall('days'));
   if (PERIODS.some(([d]) => d === days)) app.usage.days = days;
   if (recall('metric') === 'tokens') app.usage.metric = 'tokens';
+  const limitDays = Number(recall('limit-days'));
+  if (LIMIT_DAYS.some(([d]) => d === limitDays)) app.limits.days = limitDays;
+  app.machine = recall('machine') || '';
   try {
     const session = await api('/api/session');
     app.mac = session.mac || '';
@@ -410,7 +458,22 @@ if (typeof document !== 'undefined') {
     if (!target) return;
     if (target.id === 'update-page') { target.disabled = true; location.reload(); }
     else if (target.dataset.tab) openTab(target.dataset.tab);
-    else if (target.dataset.days) {
+    else if (target.dataset.machine) {
+      // Another computer: its rings and apps.
+      app.machine = target.dataset.machine;
+      remember('machine', app.machine);
+      if (app.load?.fleet) {
+        app.load = { fleet: app.load.fleet, picked: pickFrom(app.load.fleet, app.machine), apps: null };
+        if (!app.busy) render();
+      }
+      loadLoad();
+    } else if (target.dataset.limitDays) {
+      app.limits.days = Number(target.dataset.limitDays);
+      app.limits.answer = null;
+      remember('limit-days', app.limits.days);
+      if (!app.busy) render();
+      loadLimits();
+    } else if (target.dataset.days) {
       app.usage.days = Number(target.dataset.days);
       app.usage.answer = null;
       remember('days', app.usage.days);
@@ -481,12 +544,24 @@ if (typeof document !== 'undefined') {
         });
     }
   });
+  // A usage limit: the share of the weekly or monthly usage an account
+  // keeps; Switcher moves to another account at that much left.
+  document.addEventListener('change', event => {
+    const select = event.target.closest?.('select[data-limit]');
+    if (!select) return;
+    const limit = Number(select.value) || 0;
+    act(select, async () => {
+      await api(`/api/accounts/${encodeURIComponent(select.dataset.limit)}/limit`, { method: 'POST', body: { usage_limit: limit } });
+      toast(limit ? `Switches to another account at ${limit}% left` : 'No usage limit');
+    });
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     checkVersion();
     if (!app.paired) return;
     if (app.tab === 'accounts') loadState();
     else if (app.tab === 'usage') loadUsage();
+    else if (app.tab === 'limits') loadLimits();
     else loadLoad();
   });
   setInterval(paintFreshness, 30000);

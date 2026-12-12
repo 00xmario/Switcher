@@ -120,7 +120,7 @@ export function phoneHTML(status, { busy = '', error = '', now = Date.now(), cel
     </div>
     <div class="phone-hero-text">
       <h3>Switcher in your pocket</h3>
-      <p>See usage, switch accounts and use banked resets from your phone, wherever you are. Only your own Tailscale devices reach it, and only phones you approve here get in.</p>
+      <p>See usage, credits, limits and every computer's load, switch accounts and use banked resets from your phone, wherever you are. Only your own Tailscale devices reach it, and only phones you approve here get in.</p>
       ${setup ? `<div class="phone-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${list.length}" aria-valuenow="${done}" aria-label="Setup progress"><i style="--p:${done / list.length}"></i></div>
         <span class="phone-progress-text">${done === list.length ? 'All set' : `Step ${current + 1} of ${list.length}`}</span>`
         : `<div class="phone-ready-line">${ready ? `${devices.length} phone${devices.length === 1 ? '' : 's'} approved` : 'Phone access is off'}</div>`}

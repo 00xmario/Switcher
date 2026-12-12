@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tabsHTML, usageHTML, loadViewHTML, updateHTML, chartHTML, tokens, money } from './phone-views.js';
+import { tabsHTML, usageHTML, loadViewHTML, fleetLoadHTML, limitsViewHTML, updateHTML, chartHTML, tokens, money } from './phone-views.js';
 
 const text = html => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
@@ -85,4 +85,73 @@ test('the update bar names the new version and escapes it', () => {
   assert.match(text(html), /Switcher 1\.34\.0 is ready/);
   assert.match(html, /id="update-page"/);
   assert.doesNotMatch(updateHTML('<x>'), /<x>/);
+});
+
+test('the phone has the dashboard\'s tabs: accounts, usage, limits and load', () => {
+  assert.deepEqual([...tabsHTML('limits').matchAll(/data-tab="([a-z]+)"/g)].map(m => m[1]), ['accounts', 'usage', 'limits', 'load']);
+  assert.match(tabsHTML('limits'), /data-tab="limits" aria-selected="true"/);
+});
+
+const now = 1_800_000_000;
+const fleet = { auto: false, machines: [
+  { id: 'self', machine: 'k12', role: 'host', platform: 'linux', available: true, cpu: 23, memory: 61, gpu: 0, cores: 16, memory_used: 2 ** 34, memory_total: 2 ** 36 },
+  { id: 'a1b2c3d4', machine: 'MacBook <Air>', platform: 'darwin', available: true, cpu: 91, memory: 82 },
+  { id: 'e5f6a7b8', machine: 'Mac mini', platform: 'darwin', available: false, reason: 'offline', seen_at: now - 7200 },
+] };
+
+test('load lists every computer to pick, then the picked one\'s rings and apps', () => {
+  const html = fleetLoadHTML(fleet, 'a1b2c3d4', { available: true, cpu: 91, memory: 82, processes: 300, apps: [{ name: 'Chrome', cpu: 60, memory: 2 ** 31, processes: 20 }] }, now);
+  assert.match(html, /data-machine="self" role="radio" aria-checked="false"/);
+  assert.match(html, /class="fleet-row is-on" data-machine="a1b2c3d4" role="radio" aria-checked="true"/);
+  assert.match(text(html), /k12 this · host 23% CPU 61% Memory 0% GPU/);
+  assert.match(html, /is-strained"><b>91%<\/b>CPU/);
+  assert.match(text(html), /Mac mini Offline · seen 2 h ago/);
+  assert.match(text(html), /MacBook <Air>/);
+  assert.doesNotMatch(html, /MacBook <Air>/, 'names are escaped');
+  assert.match(html, /aria-label="Load on MacBook &lt;Air&gt;"/);
+  assert.match(text(html), /Using the most processor 300 processes/);
+  assert.match(text(html), /Chrome/);
+  // While the host asks a paired computer for its apps.
+  assert.match(text(fleetLoadHTML(fleet, 'a1b2c3d4', { reason: 'pending' }, now)), /Asking MacBook <Air> what is using it/);
+  // An offline computer: why there is no reading, no apps.
+  assert.doesNotMatch(fleetLoadHTML(fleet, 'e5f6a7b8', null, now), /Asking|Using the most/);
+  // One computer: no list to pick from.
+  assert.doesNotMatch(fleetLoadHTML({ machines: [fleet.machines[0]] }, 'self', { available: true, apps: [] }, now), /fleet-row/);
+});
+
+const report = {
+  now, since: now - 7 * 86400, days: 7, burn_hours: 3, recording_since: now - 30 * 86400,
+  pools: [
+    { provider: 'codex', window: 'Weekly', accounts: 2, capacity: 200, remaining: 120, empty_now: 0, burn: { '3h': 2.5 },
+      first_empty: { t: now + 3600 * 5, name: 'a@example.com' }, pool_empty: now + 86400 * 2, next_reset: { t: now + 3600, name: 'b@example.com', gain: 40 }, limit_hits: 1 },
+    { provider: 'codex', window: 'Session', accounts: 2, capacity: 200, remaining: 200, empty_now: 0, burn: { '3h': 0 } },
+  ],
+  accounts: [
+    { id: 'codex-a', provider: 'codex', name: 'a@example.com', active: true, limit_hits: 2,
+      windows: [{ label: 'Weekly', used: 40, known: true, burn: 1.5, empty_in: 7200, resets_at: now + 86400 }] },
+    { id: 'codex-gone', provider: 'codex', name: 'gone@example.com', removed: true, windows: [] },
+  ],
+  events: [{ t: now - 600, kind: 'switch', provider: 'codex', name: 'a@example.com', to_name: 'b@<example>.com' },
+    { t: now - 7200, kind: 'limit', window: 'Weekly', name: 'b@example.com' }],
+};
+
+test('limits add up each provider\'s accounts and say when they run out', () => {
+  const html = limitsViewHTML(report, { days: 7 });
+  const t = text(html);
+  assert.match(html, /data-limit-days="7" class="is-on"/);
+  assert.match(t, /Codex 2 accounts/);
+  assert.match(t, /Weekly 120% of 200% left/);
+  assert.match(t, /Every account out in 2d/);
+  assert.match(t, /First out in 5h a@example\.com/);
+  assert.match(t, /Next reset \+40% in 1h b@example\.com/);
+  assert.match(t, /Burn, last 3h 2\.5%\/h/);
+  assert.match(t, /Session 200% of 200% left .*Not at this pace/);
+  assert.match(t, /a@example\.com in use Weekly 60% left burn 1\.5%\/h · out in 2h · resets in 24h · 2 limits hit/);
+  assert.doesNotMatch(t, /gone@example/, 'removed accounts are left out');
+  assert.match(t, /Switched Codex 10m ago a@example\.com → b@<example>\.com/);
+  assert.match(t, /Reached its Weekly limit 2h ago b@example\.com/);
+  assert.doesNotMatch(html, /b@<example>/, 'names are escaped');
+  assert.match(text(limitsViewHTML(null)), /Loading limits/);
+  assert.match(text(limitsViewHTML({ error: 'Switcher did not answer' })), /Switcher did not answer/);
+  assert.match(text(limitsViewHTML({ now, pools: [], accounts: [], events: [] })), /No usage readings yet/);
 });

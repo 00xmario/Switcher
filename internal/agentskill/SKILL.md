@@ -299,7 +299,7 @@ work: do them only when asked.
 | Use a host's accounts (own Tailscale devices need no code) | `switcher connect <address> [--code CODE] --json` |
 | Stop using the host, only when asked | `switcher disconnect --yes --json` |
 | The Tailscale add-on, to reach the computers away from home | `switcher away [on\|off\|remove --yes] --json` |
-| Switcher on the user's phone over Tailscale; approve a phone by the code it shows | `switcher phone [on\|off\|approve <code>\|deny <id>\|revoke <id> --yes] --json` |
+| Switcher on the user's phone over Tailscale (it shows accounts, credits, usage, limits and every computer's load, and switches, refreshes, spends banked resets and sets usage limits); approve a phone by the code it shows | `switcher phone [on\|off\|approve <code>\|deny <id>\|revoke <id> --yes] --json` |
 
 When the host stops answering for about 30 seconds (asleep, shut down,
 off the network), the computer works with its own accounts by itself and

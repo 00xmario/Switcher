@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -58,6 +59,21 @@ func newHarness(t *testing.T) *harness {
 				"time_zone":"Europe/Amsterdam","scan_ms":12,"devices":[{"name":"k12","host":true,"tokens":5,"updated_ms":99}],
 				"providers":[{"provider":"claude","cost_usd":12.5,"secret":"x"}]},
 				"sharing":{"host":"k12","error":"dial tcp 100.64.0.1:8788"},"debug_paths":["/Users/me/.claude"]}`))
+			return
+		case "/api/system/fleet":
+			_, _ = w.Write([]byte(`{"layout":"rows","auto":false,"machines":[{"id":"self","machine":"k12","role":"host","this":true,"available":true,"cpu":23,"memory":61,"menu":true,"addr":"100.64.0.9"},
+				{"id":"a1b2c3d4e5f6","machine":"MacBook Air","available":false,"reason":"offline","seen_at":1700000000,"token":"SECRET"}]}`))
+			return
+		case "/api/system/fleet/apps":
+			_, _ = w.Write([]byte(`{"machine":"MacBook Air","available":true,"cpu":40,"memory":82,"apps":[{"name":"Chrome","cpu":30,"memory":2048,"pids":[9]}],"asked":"` + r.URL.Query().Get("id") + `"}`))
+			return
+		case "/api/insights/limits":
+			_, _ = w.Write([]byte(`{"now":1700000000,"since":1699395200,"days":7,"burn_hours":3,"q":"` + r.URL.RawQuery + `",
+				"pools":[{"provider":"codex","window":"Weekly","accounts":2,"capacity":200,"remaining":120,"empty_now":0,"burn":{"3h":2.5},
+				"recorded":[{"t":1,"remaining":2,"capacity":3}],"projected":[],"resets":[],"next_reset":{"t":1700100000,"name":"a@example.com","gain":40},"limit_hits":1}],
+				"accounts":[{"id":"codex-a","provider":"codex","name":"a@example.com","active":true,"limit_hits":1,
+				"windows":[{"label":"Weekly","used":40,"known":true,"burn":1.5,"series":[[1,2]],"empty_in":7200}]}],
+				"events":[{"t":1699999000,"kind":"switch","provider":"codex","account":"codex-a","to":"codex-b","name":"a@example.com","to_name":"b@example.com"}]}`))
 			return
 		case "/api/system/apps":
 			_, _ = w.Write([]byte(`{"machine":"k12","available":true,"cpu":23,"memory":61,"apps":[{"name":"node","processes":3,"cpu":12.5,"memory":1024,"gpu_memory":5}],
@@ -287,10 +303,12 @@ func TestOnlyTheFixedActionsAreReachable(t *testing.T) {
 		{http.MethodGet, "/api/system"},
 		{http.MethodGet, "/api/tokens/ledgers"},
 		{http.MethodPost, "/api/tokens"},
-		// Insights is the dashboard's, not the phone page's.
+		// The phone's Usage tab reads /api/tokens; its Limits tab reads
+		// /api/insights/limits, through its own fixed answer.
 		{http.MethodGet, "/api/insights"},
-		{http.MethodGet, "/api/insights/limits"},
 		{http.MethodGet, "/api/insights/codex-days"},
+		{http.MethodPatch, "/api/accounts/codex-a"},
+		{http.MethodPost, "/api/system/fleet"},
 		{http.MethodGet, "/app.js"},
 		{http.MethodGet, "/index.html"},
 	} {
@@ -478,7 +496,7 @@ func TestTheAPIRouterAdmitsOnlyThePhoneRoutes(t *testing.T) {
 		{http.MethodDelete, "/api/accounts/codex-a"},
 		{http.MethodPost, "/api/update"},
 		{http.MethodPost, "/api/login"},
-		{http.MethodPatch, "/api/accounts/codex-a"},
+		{http.MethodPatch, "/api/settings"},
 		{http.MethodPost, "/api/accounts/codex-a/recheck"},
 		{http.MethodGet, "/api/remote"},
 		{http.MethodGet, "/api/state/changes"},
@@ -530,7 +548,7 @@ func TestThePageGetsEveryModuleItImports(t *testing.T) {
 		served[name] = true
 	}
 	imports := regexp.MustCompile(`(?m)^\s*(?:import|export)\b[^'"]*from\s+'\./([^']+)'`)
-	for _, script := range []string{"phone.js", "account-cards.js", "phone-views.js", "load-card.js", "load-page.js"} {
+	for _, script := range []string{"phone.js", "account-cards.js", "phone-views.js", "load-card.js", "load-page.js", "fleet.js", "insights.js", "brand.js"} {
 		if !served[script] {
 			t.Fatalf("%s is not served", script)
 		}
@@ -615,5 +633,74 @@ func TestThePageKnowsItsVersion(t *testing.T) {
 	x.h.Version = func() string { return "1.33.0" }
 	if got := decode(t, x.do(http.MethodGet, "/api/session", myPhone, nil, nil, ""))["version"]; got != "1.33.0" {
 		t.Fatalf("session version %v", got)
+	}
+}
+
+// The phone shows every computer's load and what is using one of them, and
+// the Limits tab's forecast, with only the fields its page draws.
+func TestApprovedPhoneReadsEveryComputerAndTheForecast(t *testing.T) {
+	x := newHarness(t)
+	session, csrf := x.pair(myPhone)
+	jar := []*http.Cookie{session}
+
+	w := x.do(http.MethodGet, "/api/system/fleet", myPhone, jar, nil, "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"machine":"MacBook Air"`) || !strings.Contains(w.Body.String(), `"reason":"offline"`) {
+		t.Fatalf("fleet: %d %s", w.Code, w.Body.String())
+	}
+	for _, field := range []string{"addr", "100.64", "SECRET", "layout"} {
+		if strings.Contains(w.Body.String(), field) {
+			t.Fatalf("fleet passes on %q: %s", field, w.Body.String())
+		}
+	}
+	w = x.do(http.MethodGet, "/api/system/fleet/apps?id=a1b2c3d4e5f6", myPhone, jar, nil, "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"Chrome"`) || strings.Contains(w.Body.String(), "pids") || strings.Contains(w.Body.String(), "asked") {
+		t.Fatalf("apps: %d %s", w.Code, w.Body.String())
+	}
+	for _, id := range []string{"../state", "A1B2", "x y", strings.Repeat("a", 65)} {
+		if w := x.do(http.MethodGet, "/api/system/fleet/apps?id="+url.QueryEscape(id), myPhone, jar, nil, ""); w.Code != http.StatusBadRequest {
+			t.Errorf("computer %q: %d", id, w.Code)
+		}
+	}
+
+	w = x.do(http.MethodGet, "/api/insights/limits?days=30", myPhone, jar, nil, "")
+	body := w.Body.String()
+	if w.Code != http.StatusOK || !strings.Contains(body, `"remaining":120`) || !strings.Contains(body, `"empty_in":7200`) || !strings.Contains(body, `"to_name":"b@example.com"`) {
+		t.Fatalf("limits: %d %s", w.Code, body)
+	}
+	for _, field := range []string{`"recorded"`, `"series"`, `"q"`, `"to":"codex-b"`} {
+		if strings.Contains(body, field) {
+			t.Fatalf("limits passes on %s: %s", field, body)
+		}
+	}
+	if last := x.calls[len(x.calls)-1]; last.path != "/api/insights/limits" {
+		t.Fatalf("asked %s", last.path)
+	}
+	for _, q := range []string{"days=2", "days=7&burn=5", "days=365"} {
+		if w := x.do(http.MethodGet, "/api/insights/limits?"+q, myPhone, jar, nil, ""); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d", q, w.Code)
+		}
+	}
+
+	// A usage limit: the share an account keeps, and nothing else.
+	before := len(x.calls)
+	w = x.do(http.MethodPost, "/api/accounts/codex-a/limit", myPhone, jar, http.Header{csrfHeader: {csrf}}, `{"usage_limit":20,"end_date":"2030-01-01","inactive":true}`)
+	if w.Code != http.StatusOK || len(x.calls) != before+1 {
+		t.Fatalf("limit: %d %s", w.Code, w.Body.String())
+	}
+	if c := x.calls[before]; c.method != http.MethodPatch || c.path != "/api/accounts/codex-a" || c.body != `{"usage_limit":20}` {
+		t.Fatalf("limit sent %s %s %s", c.method, c.path, c.body)
+	}
+	for _, bad := range []string{`{"usage_limit":96}`, `{"usage_limit":-1}`, `{}`, `{"usage_limit":"10"}`} {
+		if w := x.do(http.MethodPost, "/api/accounts/codex-a/limit", myPhone, jar, http.Header{csrfHeader: {csrf}}, bad); w.Code != http.StatusBadRequest {
+			t.Errorf("limit %s: %d", bad, w.Code)
+		}
+	}
+	if w := x.do(http.MethodPost, "/api/accounts/codex-a/limit", myPhone, jar, nil, `{"usage_limit":20}`); w.Code != http.StatusForbidden {
+		t.Fatalf("limit without CSRF: %d", w.Code)
+	}
+	for _, path := range []string{"/api/system/fleet", "/api/insights/limits"} {
+		if w := x.do(http.MethodGet, path, myPhone, nil, nil, ""); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s without a session: %d", path, w.Code)
+		}
 	}
 }

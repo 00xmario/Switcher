@@ -48,3 +48,23 @@ command or setting is missing from the skill or `docs/cli.md`. Keep it
 passing by covering the feature, never by widening the list without a
 reason. After the change, try the commands against a test Switcher the way
 an agent would: read the skill, then do what a user asks.
+
+## The phone keeps up too
+
+The phone page (`web/phone.js`, `web/phone-views.js`, served and filtered by
+`internal/phone/handler.go`) is how the user sees and drives Switcher away
+from the computer. In the same change as any feature:
+
+- Show it on the phone if it is about the accounts, their usage, credits,
+  limits or forecast, or the computers' load, and make the everyday actions
+  work there (switch, refresh, banked reset, inactive, usage limit). Pass on
+  only the fields the page draws, and test the route in `internal/phone`
+  and the view in `web/phone-views_test.mjs` or `web/phone_test.mjs`.
+- Leave setup, sign-in, security, sharing and the app's own settings on the
+  computer, with the reason written in `internal/phone/coverage_test.go`.
+
+That test fails when the server gains a route, a `/api/state` key or an
+account field that neither reaches the phone nor is left out with a reason.
+Keep it passing by bringing the feature to the phone, never by listing it
+away without a reason. Look at the phone page at a phone's width before
+calling the change done.

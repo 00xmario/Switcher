@@ -2,13 +2,23 @@
 
 Open Switcher on your phone wherever you are. You can:
 
-- see every account's usage;
+- see every account's usage, and its prepaid credits (Codex credits, Claude
+  usage credits);
 - refresh it;
 - switch accounts, Claude included;
 - spend a banked Codex or Claude reset;
+- set an account's usage limit, the share it keeps before Switcher moves on;
+- make an inactive account active again;
 - see what the coding tools spent (Usage: cost and tokens by tool, computer
   and model, over 24 hours, 7 or 30 days), as on the dashboard;
-- see how busy the computer doing the work is and which apps use it (Load).
+- see each provider's accounts added up, how fast they go, when they run
+  out, the next reset, and the latest limits, resets and switches (Limits),
+  as on the dashboard's Limits page;
+- see every computer's load: this one, the host and the computers paired
+  with it, and for the one you tap, which apps use it (Load).
+
+Setup, sign-in, security, sharing and Switcher's own settings stay on the
+computer.
 
 Added to the Home Screen, the page has no reload of its own: when Switcher
 has been updated, a bar offers **Update**, which loads the new version of
@@ -92,7 +102,12 @@ actions:
 - refresh usage;
 - read what the coding tools spent, over 1, 7, 30 or 90 days, and read them
   again;
-- read the load and the apps using the computer, by program name only;
+- read the forecast of the Limits tab, without the points the dashboard's
+  charts plot, over 1, 7 or 30 days;
+- read every computer's load, and the apps using one of them, by program
+  name only;
+- set an account's usage limit, and nothing else about it;
+- make an inactive account active again;
 - use an account, including a Claude account, which also switches Claude
   Code's login on the Mac;
 - spend a banked reset;

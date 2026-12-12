@@ -6,8 +6,11 @@
 import { PROVIDERS, esc } from './account-cards.js';
 import { loadHTML } from './load-card.js';
 import { rank, bytes, share } from './load-page.js';
+import { nameOf, tagOf, iconOf, offText, valueOf, metrics } from './fleet.js';
+import { pct as left, rate, within, when, duration as minutes, plural } from './insights.js';
 
-export const TABS = [['accounts', 'Accounts'], ['usage', 'Usage'], ['load', 'Load']];
+export const TABS = [['accounts', 'Accounts'], ['usage', 'Usage'], ['limits', 'Limits'], ['load', 'Load']];
+export const LIMIT_DAYS = [[1, '24h'], [7, '7 days'], [30, '30 days']];
 export const PERIODS = [[1, '24h'], [7, '7 days'], [30, '30 days']];
 const TOOL_NAMES = { codex: 'Codex', claude: 'Claude Code', grok: 'Grok Build', opencode: 'OpenCode' };
 const TOOL_COLORS = { claude: '#d97757', codex: 'var(--text)', grok: 'var(--faint)', opencode: 'var(--accent)' };
@@ -157,6 +160,49 @@ export function loadViewHTML(view, place = 'This computer') {
   if (!view) return `<p class="empty"><span class="spinner" aria-hidden="true"></span>Reading the load…</p>`;
   const rings = loadHTML(view, place);
   if (!view.available) return rings;
+  return `${rings}${appsHTML(view)}
+    <p class="fine">Live while this tab is open. Grouped by app, by program name only.</p>`;
+}
+
+// fleetLoadHTML is the Load tab with every computer: this one, the host
+// whose accounts it uses and the other computers paired with it, each a row
+// to tap, then the picked one's rings and what is using it.
+export function fleetLoadHTML(fleet, picked, apps, now = Date.now() / 1000) {
+  const machines = fleet?.machines || [];
+  const machine = machines.find(m => m.id === picked) || machines[0];
+  if (!machine) return loadViewHTML(null);
+  const name = nameOf(machine);
+  const list = machines.length > 1 ? `<section class="block fleet-block"><h2 class="block-head">Computers<span>${machines.length}</span></h2>
+      <div class="card list fleet-list" role="radiogroup" aria-label="Computers">${machines.map(m => machineHTML(m, m.id === machine.id, now)).join('')}</div></section>` : '';
+  const rings = loadHTML({ ...machine, remote: false }, name);
+  let using = '';
+  if (machine.available) {
+    if (!apps || apps.reason === 'pending') using = `<section class="block apps-block"><p class="empty"><span class="spinner" aria-hidden="true"></span>Asking ${esc(name)} what is using it…</p></section>`;
+    else if (apps.available) using = appsHTML(apps);
+  }
+  return `${list}${rings}${using}
+    <p class="fine">Live while this tab is open. Each computer sends its load to the host; apps are grouped by program name only.</p>`;
+}
+
+// machineHTML is one computer in the list: its name, and its readings or
+// why it has none.
+function machineHTML(m, on, now) {
+  const tag = tagOf(m);
+  const readings = m.available
+    ? metrics([m]).map(({ id, label }) => {
+      const v = valueOf(m, id);
+      return Number.isFinite(v) ? `<span class="fleet-cell is-${v >= 90 ? 'strained' : v >= 70 ? 'busy' : 'calm'}"><b>${v}%</b>${esc(label)}</span>` : '';
+    }).join('')
+    : `<span class="fleet-off">${esc(offText(m, now))}</span>`;
+  return `<button type="button" class="fleet-row${on ? ' is-on' : ''}" data-machine="${esc(m.id)}" role="radio" aria-checked="${on}">
+      <span class="fleet-icon" aria-hidden="true">${iconOf(m)}</span>
+      <span class="fleet-name">${esc(nameOf(m))}${tag ? `<span class="tag">${esc(tag)}</span>` : ''}</span>
+      <span class="fleet-cells">${readings}</span>
+    </button>`;
+}
+
+// appsHTML is what is using a computer: the apps with the most processor.
+function appsHTML(view) {
   const rows = rank(view, 'cpu').slice(0, APP_ROWS);
   const top = Math.max(1, ...rows.map(r => r.bar));
   const apps = view.apps_unavailable
@@ -169,8 +215,77 @@ export function loadViewHTML(view, place = 'This computer') {
           <span class="app-nums"><strong>${esc(share(r.app.cpu || 0))}</strong><span>${esc(bytes(r.app.memory))}</span></span>
         </div>`).join('')}</div>`
       : '<p class="empty">No apps to show yet.</p>';
-  return `${rings}<section class="block"><h2 class="block-head">Using the most processor<span>${view.processes ? `${esc(view.processes)} processes` : ''}</span></h2>${apps}</section>
-    <p class="fine">Live while this tab is open. Grouped by app, by program name only.</p>`;
+  return `<section class="block apps-block"><h2 class="block-head">Using the most processor<span>${view.processes ? `${esc(view.processes)} processes` : ''}</span></h2>${apps}</section>`;
+}
+
+// limitsViewHTML is the Limits tab, the dashboard's Limits page for a
+// phone: each provider's accounts added up per window, how fast they go,
+// when the first and every account run out at that pace, the next reset,
+// each account, and what happened (limits, resets, switches).
+export function limitsViewHTML(report, { days = 7 } = {}) {
+  const controls = `<div class="controls">${segmentHTML('limit-days', LIMIT_DAYS, days, 'Period')}</div>`;
+  if (!report) return `${controls}<p class="empty"><span class="spinner" aria-hidden="true"></span>Loading limits…</p>`;
+  if (report.error) return `${controls}<p class="empty">${esc(report.error)}</p>`;
+  const now = report.now || Date.now() / 1000;
+  const burnKey = `${Number(report.burn_hours) || 3}h`;
+  const byProvider = new Map();
+  for (const p of report.pools || []) {
+    if (!byProvider.has(p.provider)) byProvider.set(p.provider, []);
+    byProvider.get(p.provider).push(p);
+  }
+  const pools = [...byProvider.entries()].map(([provider, list]) => `<section class="block">
+      <h2 class="block-head">${esc(toolName(provider))}<span>${esc(plural(list[0].accounts, 'account'))}</span></h2>
+      ${list.map(pool => {
+        const burn = Number(pool.burn?.[burnKey]) || 0;
+        const facts = [
+          ['Every account out', pool.pool_empty ? within(pool.pool_empty, now) : burn > 0 ? 'Not before the resets' : 'Not at this pace'],
+          ['First out', pool.first_empty ? `${within(pool.first_empty.t, now)}` : pool.empty_now ? `${pool.empty_now} out now` : '–', pool.first_empty?.name],
+          ['Next reset', pool.next_reset ? `+${Math.round(pool.next_reset.gain || 0)}% ${within(pool.next_reset.t, now)}` : '–', pool.next_reset?.name],
+          [`Burn, last ${burnKey}`, rate(burn)],
+        ];
+        return `<div class="card pool-card">
+          <div class="pool-top"><span class="pool-window">${esc(pool.window)}</span><strong>${esc(left(pool.remaining))}</strong><span>of ${esc(left(pool.capacity))} left</span></div>
+          <div class="facts">${facts.map(([label, value, sub]) => `<div class="fact"><span>${esc(label)}</span><strong>${esc(value)}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`).join('')}</div>
+        </div>`;
+      }).join('')}
+    </section>`).join('');
+  const accounts = (report.accounts || []).filter(a => !a.removed).map(a => {
+    const w = (a.windows || [])[0];
+    const meta = [];
+    if (w) meta.push(`burn ${rate(w.burn)}`);
+    if (w?.empty_in) meta.push(`out in ${minutes(w.empty_in / 60)}`);
+    if (w?.resets_at) meta.push(`resets ${within(w.resets_at, now)}`);
+    if (a.limit_hits) meta.push(`${plural(a.limit_hits, 'limit')} hit`);
+    return `<div class="share-row">
+        <div class="share-top"><span class="share-name">${toolDot(a.provider)}${esc(a.name || 'Account')}${a.active ? '<span class="tag">in use</span>' : ''}</span>
+          <span class="share-value">${w ? `${esc(w.label)} ${w.known ? esc(left(100 - w.used)) : '–'} left` : '–'}</span></div>
+        ${meta.length ? `<span class="share-meta">${esc(meta.join(' · '))}</span>` : ''}
+      </div>`;
+  }).join('');
+  const events = (report.events || []).slice(0, 15).map(e => {
+    const [title, sub] = eventText(e);
+    return `<div class="share-row"><div class="share-top"><span class="share-name">${esc(title)}</span><span class="share-value dim">${esc(within(e.t, now))}</span></div>
+        <span class="share-meta">${esc([sub, when(e.t, now)].filter(Boolean).join(' · '))}</span></div>`;
+  }).join('');
+  const recording = report.recording_since
+    ? `Recording since ${when(report.recording_since, now)}.` : 'Switcher has just started recording your accounts.';
+  return `${controls}
+    ${pools || '<p class="empty">No usage readings yet. They come from each account\'s usage check, every minute.</p>'}
+    ${accounts ? `<section class="block"><h2 class="block-head">Accounts</h2><div class="card list">${accounts}</div></section>` : ''}
+    <section class="block"><h2 class="block-head">Limits, resets and switches</h2>${events ? `<div class="card list">${events}</div>` : '<p class="empty">Nothing yet: they show here as they happen.</p>'}</section>
+    <p class="fine">${esc(recording)} Burn is the share of a window used per hour; run-out times are at the last ${esc(burnKey)}'s pace.</p>`;
+}
+
+// eventText says what happened, as the dashboard's Limits page does.
+function eventText(e) {
+  switch (e.kind) {
+    case 'limit': return [`Reached its ${e.window || ''} limit`.replace('  ', ' '), e.name];
+    case 'refused': return ['Refused a request for its limit', e.name];
+    case 'reset': return [`${e.window || 'Window'} reset`, e.name];
+    case 'early_reset': return [`${e.window || 'Window'} reset early`, `${e.name || ''} · a banked reset or the provider's`];
+    case 'switch': return [`Switched ${toolName(e.provider || '')}`.trim(), `${e.name || 'an account'} → ${e.to_name || 'another account'}`];
+    default: return [e.kind, e.name];
+  }
 }
 
 // updateHTML is the bar that offers the new version of this page once

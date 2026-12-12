@@ -152,3 +152,11 @@ test('the page opens on the loading screen, drawn before any script runs', () =>
   assert.match(html, /prefers-reduced-motion: reduce/);
   assert.doesNotMatch(html, /<script(?![^>]*src=)/, 'no inline script: the page policy allows none');
 });
+
+test('an account with a weekly window offers its usage limit, as the menu bar panel does', () => {
+  const html = stateHTML({ accounts: [{ id: 'codex-a', provider: 'codex', email: 'a@example.com', active: true,
+    usage: { windows: [{ label: 'Weekly', used_percent: 40, resets_at: 2_000_000_000 }], credits: { balance: 58672, auto_reload: false } }, usage_limit: 20 }] }, 1_800_000_000);
+  assert.match(html, /<select data-limit="codex-a"/);
+  assert.match(html, /<option value="20" selected>keep 20%<\/option>/);
+  assert.match(html, /58,672 left/, 'credits show on the phone too');
+});
