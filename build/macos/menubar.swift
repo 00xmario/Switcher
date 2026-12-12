@@ -80,6 +80,11 @@ struct UsageWindow: Codable, Equatable {
     var limit: Double? = nil
     var currency: String? = nil
     var uncapped: Bool? = nil
+    // Set only on the credits line the menu adds after the windows: its
+    // value, the text in the reset column, and the tooltip.
+    var menu_value: String? = nil
+    var menu_note: String? = nil
+    var menu_tip: String? = nil
 }
 
 // moneyShort writes an amount short: $12.50, $8,412 (no cents from $100 on);
@@ -100,6 +105,7 @@ func moneyShort(_ amount: Double, currency: String?, exact: Bool = false) -> Str
 // usageValueText is a usage line's value: "62% left", "100% left · $0.22"
 // for a seat with a spend limit, "∞  $12.50 spent" with none.
 func usageValueText(_ window: UsageWindow) -> (text: String, tip: String?) {
+    if let text = window.menu_value { return (text, window.menu_tip) }
     let left = max(0, min(100, 100 - window.used_percent))
     if window.uncapped == true {
         let spent = moneyShort(window.spent ?? 0, currency: window.currency)
@@ -116,6 +122,80 @@ func usageValueText(_ window: UsageWindow) -> (text: String, tip: String?) {
 struct Usage: Codable, Equatable {
     let available: Bool
     let windows: [UsageWindow]?
+    var credits: Credits? = nil
+}
+
+// Credits is an account's prepaid balance: Codex credits (no currency) or
+// Claude usage credits in money, with auto-reload and this month's extra
+// usage when known.
+struct Credits: Codable, Equatable {
+    var balance: Double = 0
+    var currency: String? = nil
+    var unlimited: Bool? = nil
+    var auto_reload: Bool? = nil
+    var reload_below: Double? = nil
+    var reload_to: Double? = nil
+    var expires_at: Double? = nil
+    var expiring: Double? = nil
+    var month_spent: Double? = nil
+    var month_limit: Double? = nil
+}
+
+// creditCount writes a whole number of credits: 58,672.
+func creditCount(_ value: Double) -> String {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .decimal
+    formatter.locale = Locale(identifier: "en_US")
+    formatter.maximumFractionDigits = 0
+    return formatter.string(from: NSNumber(value: max(0, value).rounded())) ?? "\(Int(max(0, value).rounded()))"
+}
+
+// creditsLine is the line the menu shows under an account's windows:
+// "Credits: 58,672" with "auto-reload off" where the resets are, and the
+// rest in the tooltip. nil when the account has no credits.
+func creditsLine(_ credits: Credits?) -> UsageWindow? {
+    guard let c = credits else { return nil }
+    let money = (c.currency ?? "").isEmpty ? nil : c.currency
+    let value: String
+    if c.unlimited == true {
+        value = "unlimited"
+    } else if let money {
+        value = moneyShort(c.balance, currency: money, exact: true)
+    } else {
+        value = creditCount(c.balance)
+    }
+    var tip: [String] = [money == nil ? "\(value) Codex credits" : "\(value) in usage credits"]
+    var note: String? = nil
+    if let on = c.auto_reload {
+        note = on ? "auto-reload on" : "auto-reload off"
+        if on, let below = c.reload_below, let to = c.reload_to, below > 0, to > 0 {
+            tip.append(money == nil
+                ? "Auto-reload to \(creditCount(to)) below \(creditCount(below))"
+                : "Auto-reload to \(moneyShort(to, currency: money, exact: true)) below \(moneyShort(below, currency: money, exact: true))")
+        } else {
+            tip.append(on ? "Auto-reload on" : "Auto-reload off")
+        }
+    }
+    if let money, let spent = c.month_spent {
+        if let cap = c.month_limit, cap > 0 {
+            tip.append("\(moneyShort(spent, currency: money, exact: true)) of \(moneyShort(cap, currency: money, exact: true)) extra usage this month")
+        } else if spent > 0 {
+            tip.append("\(moneyShort(spent, currency: money, exact: true)) extra usage this month")
+        }
+    }
+    if let at = c.expires_at, at > 0, let amount = c.expiring, amount > 0 {
+        let day = DateFormatter()
+        day.dateFormat = "MMM d"
+        let what = money == nil ? creditCount(amount) : moneyShort(amount, currency: money, exact: true)
+        tip.append("\(what) expire \(day.string(from: Date(timeIntervalSince1970: at)))")
+    }
+    return UsageWindow(label: "Credits", used_percent: 0, resets_at: nil,
+                       menu_value: value, menu_note: note, menu_tip: tip.joined(separator: "\n"))
+}
+
+// menuWindows are the lines under an account: its windows, then credits.
+func menuWindows(_ account: Account) -> [UsageWindow] {
+    (account.usage?.windows ?? []) + [creditsLine(account.usage?.credits)].compactMap { $0 }
 }
 
 struct ResetCredits: Codable, Equatable {
@@ -289,7 +369,8 @@ struct AppState: Codable, Equatable {
             guard hideOthers, account.provider == "antigravity", let usage = account.usage else { return account }
             var trimmed = account
             trimmed.usage = Usage(available: usage.available,
-                                  windows: usage.windows?.filter { !$0.label.hasPrefix("C/G ") })
+                                  windows: usage.windows?.filter { !$0.label.hasPrefix("C/G ") },
+                                  credits: usage.credits)
             return trimmed
         }
         return AppState(accounts: shown, order: order, hidden: hidden, version: version,
@@ -1039,7 +1120,7 @@ func usageLayout(windows: [UsageWindow], titleY: CGFloat,
     let usageFont = NSFont.systemFont(ofSize: 11)
     let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     let resetFont = NSFont.systemFont(ofSize: 10.5)
-    let resetTexts = windows.map { resetRemaining($0.resets_at).map { "↻ " + $0 } }
+    let resetTexts = windows.map { $0.menu_note ?? resetRemaining($0.resets_at).map { "↻ " + $0 } }
     let resetColumn = resetTexts.compactMap { $0 }
         .map { textWidth($0, font: resetFont) }.max() ?? 0
     let resetSpace = resetColumn > 0 ? resetColumn + 12 : 0
@@ -2835,14 +2916,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             let usageFont = NSFont.systemFont(ofSize: 11)
             let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
             let resetFont = NSFont.systemFont(ofSize: 10.5)
-            let windows = account.usage?.windows ?? []
+            let windows = menuWindows(account)
             let layout = usageLayout(windows: windows, titleY: titleY,
                 lineWidth: contentWidth - textX - cardInset, contentWidth: contentWidth, textX: textX,
                 cardInset: cardInset, lineHeight: usageLineHeight, titleGap: titleUsageGap + nativeSelectionBlock,
                 showBars: showUsageBars)
             for (window, line) in zip(windows, layout.lines) {
                 let left = max(0, min(100, 100 - window.used_percent))
-                if let barFrame = line.bar {
+                if let barFrame = line.bar, window.menu_value == nil {
                     let track = NSView(frame: barFrame)
                     track.wantsLayer = true
                     track.layer?.backgroundColor = dimColor.withAlphaComponent(0.24).cgColor
@@ -2898,14 +2979,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 name.frame = line.label
                 row.addSubview(name)
                 let shown = usageValueText(window)
-                let value = label(shown.text, font: valueFont, color: window.limit != nil || window.uncapped == true ? inkColor : dimColor)
+                let value = label(shown.text, font: valueFont, color: window.limit != nil || window.uncapped == true || window.menu_value != nil ? inkColor : dimColor)
                 value.toolTip = shown.tip
                 value.lineBreakMode = .byTruncatingTail
                 value.frame = line.value
                 row.addSubview(value)
                 if let reset = line.resetText, let frame = line.reset {
                     let resetLabel = label(reset, font: resetFont, color: dimColor)
-                    resetLabel.toolTip = exactResetTime(window.resets_at)
+                    resetLabel.toolTip = window.menu_tip ?? exactResetTime(window.resets_at)
                     if let timestamp = window.resets_at { countdownLabels.append((resetLabel, timestamp)) }
                     resetLabel.alignment = .right
                     resetLabel.frame = frame
@@ -2941,7 +3022,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     func rowHeight(for account: Account) -> CGFloat {
-        let windows = CGFloat(account.usage?.windows?.count ?? 0)
+        let windows = CGFloat(menuWindows(account).count)
         let usageBlock = windows > 0 ? titleUsageGap + windows * usageLineHeight : 0
         let selectionBlock = account.native_switch_available == true ? titleUsageGap + usageLineHeight : 0
         let strip = limitEditingID == account.id ? limitStripHeight : 0

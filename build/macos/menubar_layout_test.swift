@@ -1077,6 +1077,39 @@ struct MenuBarLayoutTest {
               longLabel.lines[0].value.width >= textWidth("100% left", font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)) else {
             fail("Long label did not preserve the percentage column")
         }
+        // Credits: one more line under the windows, the balance in the value
+        // column, auto-reload where the resets are, no bar, details on hover.
+        guard creditsLine(nil) == nil else { fail("Credits line without credits") }
+        guard let codex = creditsLine(Credits(balance: 58672.4, auto_reload: false)),
+              codex.label == "Credits", codex.menu_value == "58,672", codex.menu_note == "auto-reload off",
+              usageValueText(codex).text == "58,672" else {
+            fail("Codex credits line reads \(String(describing: creditsLine(Credits(balance: 58672.4, auto_reload: false))))")
+        }
+        guard let claude = creditsLine(Credits(balance: 197.86, currency: "USD", auto_reload: true,
+                                              reload_below: 5, reload_to: 15, month_spent: 12.4, month_limit: 50)),
+              claude.menu_value == "$197.86", claude.menu_note == "auto-reload on",
+              let tip = claude.menu_tip, tip.contains("$12.40 of $50 extra usage"), tip.contains("Auto-reload to $15 below $5") else {
+            fail("Claude credits line reads \(String(describing: creditsLine(Credits(balance: 197.86, currency: "USD"))))")
+        }
+        var withCredits = Account(id: "cr", provider: "codex", email: "private@example.com", plan: nil,
+            active: true, exhausted_until: nil, usage: Usage(available: true, windows: [
+                UsageWindow(label: "Session", used_percent: 100, resets_at: now + 3600),
+                UsageWindow(label: "Weekly", used_percent: 31, resets_at: now + 86400),
+            ], credits: Credits(balance: 58672.4, auto_reload: false)), reset_credits: nil)
+        let creditLines = menuWindows(withCredits)
+        guard creditLines.count == 3, creditLines[2].label == "Credits" else {
+            fail("Credits did not follow the windows")
+        }
+        let creditLayout = usageLayout(windows: creditLines, titleY: 60,
+            lineWidth: contentWidth - 2 * cardInset, contentWidth: contentWidth,
+            textX: cardInset, cardInset: cardInset, lineHeight: 15, titleGap: 4, showBars: true)
+        guard creditLayout.lines[2].resetText == "auto-reload off",
+              creditLayout.lines[0].value.width >= textWidth("100% left", font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)),
+              creditLayout.lines[2].value.width >= textWidth("58,672", font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)) else {
+            fail("Credits line squeezed the usage columns")
+        }
+        withCredits.usage = Usage(available: true, windows: nil, credits: Credits(balance: 3, currency: "USD"))
+        guard menuWindows(withCredits).count == 1 else { fail("Credits alone did not get a line") }
         let base = Account(id: "a", provider: "codex", email: "private@example.com", plan: nil,
             active: true, exhausted_until: nil, usage: Usage(available: true, windows: [
                 UsageWindow(label: "Session", used_percent: 25, resets_at: now + 3600),
